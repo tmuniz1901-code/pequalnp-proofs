@@ -1,770 +1,396 @@
-import Mathlib
 import PEqualNP.Defs
+
 namespace PEqualNP.Outside.L_meta_138233_aux
+
 open PEqualNP.AndCount PEqualNP.AndCount.AndCountCircuit
-private def IsMIS {n : ℕ} (G : SimpleGraph (Fin n)) (I : Finset (Fin n)) : Prop :=
-  (∀ v ∈ I, ∀ w ∈ I, ¬ G.Adj v w) ∧ (∀ u : Fin n, u ∉ I → ∃ v ∈ I, G.Adj u v)
 
-private def Fits {n : ℕ} (G : SimpleGraph (Fin n)) (C : AndCountCircuit n) : Prop :=
-  ∀ I : Finset (Fin n), IsMIS G I →
-    C.eval I = false ∧ ∀ u : Fin n, u ∉ I → C.eval (insert u I) = true
+variable {n : ℕ}
 
-private lemma exists_mis_supset {n : ℕ} (G : SimpleGraph (Fin n)) (S : Finset (Fin n))
-    (hS : ∀ v ∈ S, ∀ w ∈ S, ¬ G.Adj v w) :
-    ∃ I : Finset (Fin n), S ⊆ I ∧ IsMIS G I := by
-  classical
-  have key : ∀ k : ℕ, ∀ S : Finset (Fin n), n - S.card ≤ k →
-      (∀ v ∈ S, ∀ w ∈ S, ¬ G.Adj v w) → ∃ I : Finset (Fin n), S ⊆ I ∧ IsMIS G I := by
-    intro k
-    induction k with
-    | zero =>
-      intro S hk hI
-      refine ⟨S, Finset.Subset.rfl, hI, ?_⟩
-      intro u hu
-      have hcard : S.card < n := by
-        have hlt : S.card < (Finset.univ : Finset (Fin n)).card :=
-          Finset.card_lt_card (Finset.ssubset_iff_subset_ne.mpr
-            ⟨Finset.subset_univ S, fun heq => hu (by rw [heq]; exact Finset.mem_univ u)⟩)
-        simpa using hlt
-      omega
-    | succ k ih =>
-      intro S hk hI
-      by_cases hmax : ∀ u : Fin n, u ∉ S → ∃ v ∈ S, G.Adj u v
-      · exact ⟨S, Finset.Subset.rfl, hI, hmax⟩
-      · push_neg at hmax
-        obtain ⟨u, huS, hno⟩ := hmax
-        have hI' : ∀ v ∈ insert u S, ∀ w ∈ insert u S, ¬ G.Adj v w := by
-          intro v hv w hw
-          rcases Finset.mem_insert.mp hv with rfl | hvS
-          · rcases Finset.mem_insert.mp hw with rfl | hwS
-            · exact fun h => G.ne_of_adj h rfl
-            · exact hno w hwS
-          · rcases Finset.mem_insert.mp hw with rfl | hwS
-            · exact fun hadj => hno v hvS ((G.adj_comm _ _).mpr hadj)
-            · exact hI v hvS w hwS
-        have hcard : (insert u S).card = S.card + 1 := Finset.card_insert_of_notMem huS
-        obtain ⟨I, hsub, hmis⟩ := ih (insert u S) (by omega) hI'
-        exact ⟨I, (Finset.subset_insert u S).trans hsub, hmis⟩
-  exact key (n - S.card) S le_rfl hS
+/-- The maximal false sets of `f`: `f Z = false` and `f (insert u Z) = true` for every `u ∉ Z`. -/
+def MF (f : Finset (Fin n) → Bool) : Finset (Finset (Fin n)) :=
+  Finset.univ.filter (fun Z => f Z = false ∧ ∀ u, u ∉ Z → f (insert u Z) = true)
 
-private lemma exists_mis_mem {n : ℕ} (G : SimpleGraph (Fin n)) (v : Fin n) :
-    ∃ I : Finset (Fin n), v ∈ I ∧ IsMIS G I := by
-  have hS : ∀ a ∈ ({v} : Finset (Fin n)), ∀ b ∈ ({v} : Finset (Fin n)), ¬ G.Adj a b := by
-    intro a ha b hb
-    rw [Finset.mem_singleton.mp ha, Finset.mem_singleton.mp hb]
-    exact fun h => G.ne_of_adj h rfl
-  obtain ⟨I, hsub, hmis⟩ := exists_mis_supset G {v} hS
-  exact ⟨I, hsub (Finset.mem_singleton_self v), hmis⟩
+theorem mem_MF {f : Finset (Fin n) → Bool} {Z : Finset (Fin n)} :
+    Z ∈ MF f ↔ (f Z = false ∧ ∀ u, u ∉ Z → f (insert u Z) = true) := by
+  simp [MF]
 
-private lemma mis_apart {n : ℕ} {G : SimpleGraph (Fin n)} {I J : Finset (Fin n)}
-    (hI : IsMIS G I) (hJ : IsMIS G J) (hne : I ≠ J) :
-    ∃ v ∈ J, v ∉ I := by
-  by_contra hsub
-  push_neg at hsub
-  apply hne
-  apply Finset.Subset.antisymm
-  · intro u hu
-    by_contra huJ
-    obtain ⟨v, hvJ, hadj⟩ := hJ.2 u huJ
-    exact hI.1 u hu v (hsub v hvJ) hadj
-  · exact hsub
+theorem MF_split (f a b : Finset (Fin n) → Bool) :
+    MF (fun U => f U || (a U && b U)) ⊆ MF (fun U => f U || a U) ∪ MF (fun U => f U || b U) := by
+  intro Z hZ
+  rw [mem_MF] at hZ
+  obtain ⟨h0, h1⟩ := hZ
+  rw [Finset.mem_union, mem_MF, mem_MF]
+  have ha : ∀ u, u ∉ Z → (f (insert u Z) || a (insert u Z)) = true := by
+    intro u hu
+    have := h1 u hu
+    revert this
+    cases f (insert u Z) <;> cases a (insert u Z) <;> cases b (insert u Z) <;> simp
+  have hb : ∀ u, u ∉ Z → (f (insert u Z) || b (insert u Z)) = true := by
+    intro u hu
+    have := h1 u hu
+    revert this
+    cases f (insert u Z) <;> cases a (insert u Z) <;> cases b (insert u Z) <;> simp
+  revert h0
+  cases f Z <;> cases a Z <;> cases b Z <;> simp_all
 
-private lemma sideTrue_congr {n k : ℕ} (U B : Finset (Fin n)) (F : Finset (Fin k)) (i : Fin k)
-    (v w : Fin k → Bool) (h : ∀ j, j < i → v j = w j) :
+theorem card_MF_split (f a b : Finset (Fin n) → Bool) :
+    (MF (fun U => f U || (a U && b U))).card ≤
+      (MF (fun U => f U || a U)).card + (MF (fun U => f U || b U)).card :=
+  le_trans (Finset.card_le_card (MF_split f a b)) (Finset.card_union_le _ _)
+
+theorem sideTrue_congr {k : ℕ} (U B : Finset (Fin n)) (F : Finset (Fin k)) (i : Fin k)
+    {v w : Fin k → Bool} (h : ∀ j, j < i → v j = w j) :
     sideTrue U B F i v = sideTrue U B F i w := by
   unfold sideTrue
-  refine decide_eq_decide.mpr ?_
+  rw [decide_eq_decide]
+  apply or_congr Iff.rfl
   constructor
-  · rintro (h1 | ⟨j, hj, hji, hv⟩)
-    · exact Or.inl h1
-    · exact Or.inr ⟨j, hj, hji, by rw [← h j hji]; exact hv⟩
-  · rintro (h1 | ⟨j, hj, hji, hv⟩)
-    · exact Or.inl h1
-    · exact Or.inr ⟨j, hj, hji, by rw [h j hji]; exact hv⟩
+  · intro hv
+    obtain ⟨j, hj, hji, hvj⟩ := hv
+    exact ⟨j, hj, hji, (h j hji) ▸ hvj⟩
+  · intro hw
+    obtain ⟨j, hj, hji, hwj⟩ := hw
+    exact ⟨j, hj, hji, (h j hji).symm ▸ hwj⟩
 
-private lemma sideTrue_iff {n k : ℕ} (U B : Finset (Fin n)) (F : Finset (Fin k)) (i : Fin k)
-    (v : Fin k → Bool) :
-    sideTrue U B F i v = true ↔ ((∃ x ∈ B, x ∈ U) ∨ ∃ j ∈ F, j < i ∧ v j = true) := by
-  unfold sideTrue
-  exact decide_eq_true_iff
-
-private lemma sideTrue_mono {n k : ℕ} (U U' B : Finset (Fin n)) (F : Finset (Fin k)) (i : Fin k)
-    (v w : Fin k → Bool) (hU : U ⊆ U') (h : ∀ j, j < i → v j = true → w j = true)
-    (hs : sideTrue U B F i v = true) : sideTrue U' B F i w = true := by
-  rw [sideTrue_iff] at hs ⊢
-  rcases hs with ⟨x, hx, hxU⟩ | ⟨j, hj, hji, hv⟩
-  · exact Or.inl ⟨x, hx, hU hxU⟩
-  · exact Or.inr ⟨j, hj, hji, h j hji hv⟩
-
-private lemma fuel_succ {n : ℕ} (C : AndCountCircuit n) (U : Finset (Fin n)) :
-    ∀ d : ℕ, ∀ i : Fin C.size, i.val < d →
-      gateValFuel C U (d + 1) i = gateValFuel C U d i := by
+theorem fuel_eq (C : AndCountCircuit n) (U : Finset (Fin n)) :
+    ∀ d e : ℕ, ∀ j : Fin C.size, j.val < d → j.val < e →
+      C.gateValFuel U d j = C.gateValFuel U e j := by
   intro d
   induction d with
-  | zero => intro i hi; exact absurd hi (Nat.not_lt_zero _)
+  | zero => intro e j hd _; exact absurd hd (Nat.not_lt_zero _)
   | succ d ih =>
-    intro i hi
-    show (sideTrue U (C.leftVars i) (C.leftGates i) i (gateValFuel C U (d + 1)) &&
-        sideTrue U (C.rightVars i) (C.rightGates i) i (gateValFuel C U (d + 1))) =
-      (sideTrue U (C.leftVars i) (C.leftGates i) i (gateValFuel C U d) &&
-        sideTrue U (C.rightVars i) (C.rightGates i) i (gateValFuel C U d))
-    have hc : ∀ j : Fin C.size, j < i → gateValFuel C U (d + 1) j = gateValFuel C U d j := by
-      intro j hji
-      exact ih j (by have : j.val < i.val := hji; omega)
-    rw [sideTrue_congr U (C.leftVars i) (C.leftGates i) i _ _ hc,
-      sideTrue_congr U (C.rightVars i) (C.rightGates i) i _ _ hc]
+    intro e j hd he
+    cases e with
+    | zero => exact absurd he (Nat.not_lt_zero _)
+    | succ e =>
+      have key : ∀ k : Fin C.size, k < j → C.gateValFuel U d k = C.gateValFuel U e k := by
+        intro k hk
+        have hk' : k.val < j.val := hk
+        exact ih e k (by omega) (by omega)
+      simp only [gateValFuel]
+      rw [sideTrue_congr _ _ _ _ key, sideTrue_congr _ _ _ _ key]
 
-private lemma gateVal_rec {n : ℕ} (C : AndCountCircuit n) (U : Finset (Fin n)) (i : Fin C.size) :
+theorem gateVal_eq (C : AndCountCircuit n) (U : Finset (Fin n)) (i : Fin C.size) :
     C.gateVal U i = (sideTrue U (C.leftVars i) (C.leftGates i) i (C.gateVal U) &&
-      sideTrue U (C.rightVars i) (C.rightGates i) i (C.gateVal U)) :=
-  (fuel_succ C U C.size i i.isLt).symm
-
-private lemma eval_iff {n : ℕ} (C : AndCountCircuit n) (U : Finset (Fin n)) :
-    C.eval U = true ↔ ((∃ v ∈ C.outVars, v ∈ U) ∨ ∃ j ∈ C.outGates, C.gateVal U j = true) := by
-  unfold AndCountCircuit.eval
-  exact decide_eq_true_iff
-
-private lemma gateVal_mono {n : ℕ} (C : AndCountCircuit n) {U U' : Finset (Fin n)} (hU : U ⊆ U')
-    (i : Fin C.size) (h : C.gateVal U i = true) : C.gateVal U' i = true := by
-  have key : ∀ d : ℕ, ∀ i : Fin C.size, gateValFuel C U d i = true → gateValFuel C U' d i = true := by
-    intro d
-    induction d with
-    | zero => intro i hi; simp [gateValFuel] at hi
-    | succ d ih =>
-      intro i hi
-      simp only [gateValFuel, Bool.and_eq_true] at hi ⊢
-      exact ⟨sideTrue_mono U U' _ _ i _ _ hU (fun j _ => ih j) hi.1,
-        sideTrue_mono U U' _ _ i _ _ hU (fun j _ => ih j) hi.2⟩
-  exact key C.size i h
-
-private lemma eval_mono {n : ℕ} (C : AndCountCircuit n) {U U' : Finset (Fin n)} (hU : U ⊆ U')
-    (h : C.eval U = true) : C.eval U' = true := by
-  rw [eval_iff] at h ⊢
-  rcases h with ⟨v, hv, hvU⟩ | ⟨j, hj, hg⟩
-  · exact Or.inl ⟨v, hv, hU hvU⟩
-  · exact Or.inr ⟨j, hj, gateVal_mono C hU j hg⟩
-
-private def sv {n : ℕ} (C : AndCountCircuit n) (X : Finset (Fin n)) (i : Fin C.size) (s : Bool) : Bool :=
-  sideTrue X (cond s (C.rightVars i) (C.leftVars i)) (cond s (C.rightGates i) (C.leftGates i)) i
-    (C.gateVal X)
-
-private def varsOf {n : ℕ} (C : AndCountCircuit n) (i : Fin C.size) (s : Bool) : Finset (Fin n) :=
-  cond s (C.rightVars i) (C.leftVars i)
-
-private lemma gate_false_iff {n : ℕ} (C : AndCountCircuit n) (X : Finset (Fin n)) (i : Fin C.size) :
-    C.gateVal X i = false ↔ (sv C X i false = false ∨ sv C X i true = false) := by
-  rw [gateVal_rec, Bool.and_eq_false_iff]
+      sideTrue U (C.rightVars i) (C.rightGates i) i (C.gateVal U)) := by
+  have h1 : C.gateValFuel U C.size i = C.gateValFuel U (i.val + 1) i :=
+    fuel_eq C U _ _ i i.isLt (Nat.lt_succ_self _)
+  have key : ∀ k : Fin C.size, k < i → C.gateValFuel U i.val k = C.gateVal U k :=
+    fun k hk => fuel_eq C U _ _ k hk k.isLt
+  unfold gateVal
+  rw [h1]
+  simp only [gateValFuel]
+  rw [sideTrue_congr _ _ _ _ key, sideTrue_congr _ _ _ _ key]
   rfl
 
-private lemma sv_hit_mem {n : ℕ} (C : AndCountCircuit n) {X : Finset (Fin n)} {v : Fin n}
-    (hvX : v ∈ X) (i : Fin C.size) (s : Bool) (hv : v ∈ varsOf C i s) :
-    sv C X i s = true := by
-  exact (sideTrue_iff _ _ _ _ _).mpr (Or.inl ⟨v, hv, hvX⟩)
+/-- The OR of the vertices `V` and of the gates `S` of `C`. -/
+def outF (C : AndCountCircuit n) (V : Finset (Fin n)) (S : Finset (Fin C.size))
+    (U : Finset (Fin n)) : Bool :=
+  decide ((∃ v ∈ V, v ∈ U) ∨ ∃ j ∈ S, C.gateVal U j = true)
 
-private lemma sv_merge {n : ℕ} (C : AndCountCircuit n) (X Y : Finset (Fin n)) (i : Fin C.size)
-    (s : Bool) (hX : sv C X i s = false) (hY : sv C Y i s = false)
-    (ih : ∀ j : Fin C.size, j < i → C.gateVal X j = false → C.gateVal Y j = false →
-      C.gateVal (X ∪ Y) j = false) : sv C (X ∪ Y) i s = false := by
-  rw [← Bool.not_eq_true] at hX hY ⊢
-  unfold sv at hX hY ⊢
-  rw [sideTrue_iff] at hX hY ⊢
-  rintro (⟨x, hx, hxU⟩ | ⟨j, hj, hji, hv⟩)
-  · rcases Finset.mem_union.mp hxU with h | h
-    · exact hX (Or.inl ⟨x, hx, h⟩)
-    · exact hY (Or.inl ⟨x, hx, h⟩)
-  · have h1 : C.gateVal X j = false := by
-      rw [← Bool.not_eq_true]; exact fun hh => hX (Or.inr ⟨j, hj, hji, hh⟩)
-    have h2 : C.gateVal Y j = false := by
-      rw [← Bool.not_eq_true]; exact fun hh => hY (Or.inr ⟨j, hj, hji, hh⟩)
-    rw [ih j hji h1 h2] at hv
-    exact Bool.noConfusion hv
+theorem side_eq_outF (C : AndCountCircuit n) (U B : Finset (Fin n)) (F : Finset (Fin C.size))
+    (i : Fin C.size) : sideTrue U B F i (C.gateVal U) = outF C B (F.filter (· < i)) U := by
+  unfold sideTrue outF
+  rw [decide_eq_decide]
+  apply or_congr Iff.rfl
+  simp only [Finset.mem_filter, and_assoc]
 
-private lemma merge_eval_gen {n : ℕ} (C : AndCountCircuit n) (X Y : Finset (Fin n))
-    (f : Fin C.size → Bool)
-    (hfX : ∀ i : Fin C.size, C.gateVal X i = false → sv C X i (f i) = false)
-    (hfY : ∀ i : Fin C.size, C.gateVal Y i = false → sv C Y i (f i) = false)
-    (h1 : C.eval X = false) (h2 : C.eval Y = false) : C.eval (X ∪ Y) = false := by
-  have hgate : ∀ m : ℕ, ∀ i : Fin C.size, i.val < m →
-      C.gateVal X i = false → C.gateVal Y i = false → C.gateVal (X ∪ Y) i = false := by
-    intro m
-    induction m with
-    | zero => intro i hi; exact absurd hi (Nat.not_lt_zero _)
-    | succ m ih =>
-      intro i hi hX hY
-      have ih' : ∀ j : Fin C.size, j < i → C.gateVal X j = false → C.gateVal Y j = false →
-          C.gateVal (X ∪ Y) j = false := by
-        intro j hji; exact ih j (by have : j.val < i.val := hji; omega)
-      have hm := sv_merge C X Y i (f i) (hfX i hX) (hfY i hY) ih'
-      rw [gate_false_iff]
-      cases hfi : f i with
-      | false => rw [hfi] at hm; exact Or.inl hm
-      | true => rw [hfi] at hm; exact Or.inr hm
-  rw [← Bool.not_eq_true, eval_iff] at h1 h2 ⊢
-  rintro (⟨x, hx, hxU⟩ | ⟨j, hj, hv⟩)
-  · rcases Finset.mem_union.mp hxU with h | h
-    · exact h1 (Or.inl ⟨x, hx, h⟩)
-    · exact h2 (Or.inl ⟨x, hx, h⟩)
-  · have g1 : C.gateVal X j = false := by
-      rw [← Bool.not_eq_true]; exact fun hh => h1 (Or.inr ⟨j, hj, hh⟩)
-    have g2 : C.gateVal Y j = false := by
-      rw [← Bool.not_eq_true]; exact fun hh => h2 (Or.inr ⟨j, hj, hh⟩)
-    rw [hgate (j.val + 1) j (Nat.lt_succ_self _) g1 g2] at hv
-    exact Bool.noConfusion hv
+theorem outF_union (C : AndCountCircuit n) (V W : Finset (Fin n)) (S T : Finset (Fin C.size)) :
+    (fun U => outF C V S U || outF C W T U) = outF C (V ∪ W) (S ∪ T) := by
+  funext U
+  unfold outF
+  rw [Bool.eq_iff_iff]
+  simp only [Bool.or_eq_true, decide_eq_true_eq, Finset.mem_union]
+  constructor
+  · rintro ((⟨v, hv, hvU⟩ | ⟨j, hj, hjU⟩) | (⟨v, hv, hvU⟩ | ⟨j, hj, hjU⟩))
+    · exact Or.inl ⟨v, Or.inl hv, hvU⟩
+    · exact Or.inr ⟨j, Or.inl hj, hjU⟩
+    · exact Or.inl ⟨v, Or.inr hv, hvU⟩
+    · exact Or.inr ⟨j, Or.inr hj, hjU⟩
+  · rintro (⟨v, hv | hv, hvU⟩ | ⟨j, hj | hj, hjU⟩)
+    · exact Or.inl (Or.inl ⟨v, hv, hvU⟩)
+    · exact Or.inr (Or.inl ⟨v, hv, hvU⟩)
+    · exact Or.inl (Or.inr ⟨j, hj, hjU⟩)
+    · exact Or.inr (Or.inr ⟨j, hj, hjU⟩)
 
-private lemma eval_union_mis_true {n : ℕ} {G : SimpleGraph (Fin n)} {C : AndCountCircuit n}
-    (hfit : Fits G C) {I J : Finset (Fin n)} (hI : IsMIS G I) (hJ : IsMIS G J) (hne : I ≠ J) :
-    C.eval (I ∪ J) = true := by
-  obtain ⟨v, hvJ, hvI⟩ := mis_apart hI hJ hne
-  exact eval_mono C (Finset.insert_subset (Finset.mem_union_right _ hvJ) Finset.subset_union_left)
-    ((hfit I hI).2 v hvI)
+theorem outF_erase (C : AndCountCircuit n) (V : Finset (Fin n)) (S : Finset (Fin C.size))
+    (i : Fin C.size) (hi : i ∈ S) :
+    outF C V S = fun U => outF C V (S.erase i) U || C.gateVal U i := by
+  funext U
+  unfold outF
+  rw [Bool.eq_iff_iff]
+  simp only [Bool.or_eq_true, decide_eq_true_eq, Finset.mem_erase]
+  constructor
+  · rintro (h | ⟨j, hj, hjU⟩)
+    · exact Or.inl (Or.inl h)
+    · by_cases hji : j = i
+      · subst hji; exact Or.inr hjU
+      · exact Or.inl (Or.inr ⟨j, ⟨hji, hj⟩, hjU⟩)
+  · rintro ((h | ⟨j, ⟨_, hj⟩, hjU⟩) | h)
+    · exact Or.inl h
+    · exact Or.inr ⟨j, hj, hjU⟩
+    · exact Or.inr ⟨i, hi, h⟩
 
-private lemma outVars_empty {n : ℕ} {G : SimpleGraph (Fin n)} {C : AndCountCircuit n}
-    (hfit : Fits G C) : C.outVars = ∅ := by
-  ext v
-  simp only [Finset.notMem_empty, iff_false]
-  intro hv
-  obtain ⟨I, hvI, hmis⟩ := exists_mis_mem G v
-  have h1 : C.eval I = true := (eval_iff C I).mpr (Or.inl ⟨v, hv, hvI⟩)
-  rw [(hfit I hmis).1] at h1
-  exact Bool.noConfusion h1
-
-private def singSet {n : ℕ} (C : AndCountCircuit n) (i : Fin C.size) : Finset (Fin n) :=
-  Finset.univ.filter (fun v => C.gateVal {v} i = true)
-
-private def stripCircuit {n : ℕ} (C : AndCountCircuit n) : AndCountCircuit n where
-  size := C.size
-  leftVars i := (C.leftVars i ∪ ((C.leftGates i).filter (fun j => j < i)).biUnion (singSet C)) \ singSet C i
-  leftGates := C.leftGates
-  rightVars i := (C.rightVars i ∪ ((C.rightGates i).filter (fun j => j < i)).biUnion (singSet C)) \ singSet C i
-  rightGates := C.rightGates
-  outVars := C.outVars ∪ C.outGates.biUnion (singSet C)
-  outGates := C.outGates
-
-private lemma strip_sing_false {n : ℕ} (C : AndCountCircuit n) (v : Fin n) :
-    ∀ (m : ℕ) (i : Fin C.size), i.val < m → (stripCircuit C).gateVal {v} i = false := by
-  intro m
-  induction m with
-  | zero => intro i hi; exact absurd hi (Nat.not_lt_zero _)
-  | succ m ih =>
-    intro i hi
-    rw [Bool.eq_false_iff]
-    intro htrue
-    rw [gateVal_rec (stripCircuit C) {v} i, Bool.and_eq_true] at htrue
-    unfold sideTrue at htrue
-    simp only [decide_eq_true_eq] at htrue
-    have hLv : v ∈ (stripCircuit C).leftVars i := by
-      rcases htrue.1 with ⟨w, hw, hwv⟩ | ⟨j, _, hji, hjv⟩
-      · rwa [Finset.mem_singleton.mp hwv] at hw
-      · rw [ih j (by have : j.val < i.val := hji; omega)] at hjv; exact Bool.noConfusion hjv
-    have hRv : v ∈ (stripCircuit C).rightVars i := by
-      rcases htrue.2 with ⟨w, hw, hwv⟩ | ⟨j, _, hji, hjv⟩
-      · rwa [Finset.mem_singleton.mp hwv] at hw
-      · rw [ih j (by have : j.val < i.val := hji; omega)] at hjv; exact Bool.noConfusion hjv
-    simp only [stripCircuit, Finset.mem_sdiff, Finset.mem_union, Finset.mem_biUnion,
-      Finset.mem_filter, singSet, Finset.mem_univ, true_and] at hLv hRv
-    have hCv : C.gateVal {v} i = true := by
-      rw [gateVal_rec C {v} i, Bool.and_eq_true, sideTrue_iff, sideTrue_iff]
+theorem card_MF_outF (C : AndCountCircuit n) : ∀ k : ℕ, ∀ (V : Finset (Fin n)) (S : Finset (Fin C.size)),
+    (∀ j ∈ S, j.val < k) → (MF (outF C V S)).card ≤ 2 ^ k := by
+  intro k
+  induction k with
+  | zero =>
+    intro V S hS
+    have hS0 : S = ∅ := Finset.eq_empty_of_forall_notMem (fun j hj => absurd (hS j hj) (Nat.not_lt_zero _))
+    subst hS0
+    have key : ∀ Z ∈ MF (outF C V ∅), ∀ x, x ∈ Z ↔ x ∉ V := by
+      intro Z hZ x
+      rw [mem_MF] at hZ
+      obtain ⟨h0, h1⟩ := hZ
+      have h0' : ∀ v ∈ V, v ∉ Z := by
+        intro v hv hvZ
+        have : outF C V ∅ Z = true := by unfold outF; simp only [decide_eq_true_eq]; exact Or.inl ⟨v, hv, hvZ⟩
+        rw [this] at h0; exact Bool.noConfusion h0
       constructor
-      · rcases hLv.1 with hv | ⟨j, ⟨hjF, hji⟩, hjv⟩
-        · exact Or.inl ⟨v, hv, Finset.mem_singleton_self v⟩
-        · exact Or.inr ⟨j, hjF, hji, hjv⟩
-      · rcases hRv.1 with hv | ⟨j, ⟨hjF, hji⟩, hjv⟩
-        · exact Or.inl ⟨v, hv, Finset.mem_singleton_self v⟩
-        · exact Or.inr ⟨j, hjF, hji, hjv⟩
-    exact hLv.2 hCv
+      · intro hx hxV; exact h0' x hxV hx
+      · intro hxV
+        by_contra hxZ
+        have h2 := h1 x hxZ
+        unfold outF at h2
+        simp only [decide_eq_true_eq, Finset.notMem_empty, false_and, exists_false, or_false] at h2
+        obtain ⟨v, hv, hvU⟩ := h2
+        rcases Finset.mem_insert.mp hvU with h | h
+        · subst h; exact hxV hv
+        · exact h0' v hv h
+    rw [pow_zero, Finset.card_le_one]
+    intro Z1 h1 Z2 h2
+    ext x
+    rw [key Z1 h1 x, key Z2 h2 x]
+  | succ k ih =>
+    intro V S hS
+    by_cases hk : ∃ i ∈ S, i.val = k
+    · obtain ⟨i, hiS, hik⟩ := hk
+      have hlt : ∀ (F : Finset (Fin C.size)), ∀ j ∈ F.filter (· < i), j.val < k := by
+        intro F j hj
+        have := (Finset.mem_filter.mp hj).2
+        have : j.val < i.val := this
+        omega
+      have hrest : ∀ j ∈ S.erase i, j.val < k := by
+        intro j hj
+        obtain ⟨hji, hjS⟩ := Finset.mem_erase.mp hj
+        have h1 := hS j hjS
+        have h2 : j.val ≠ k := fun h => hji (Fin.ext (by omega))
+        omega
+      rw [outF_erase C V S i hiS]
+      have hg : (fun U => outF C V (S.erase i) U || C.gateVal U i) =
+          fun U => outF C V (S.erase i) U ||
+            (outF C (C.leftVars i) ((C.leftGates i).filter (· < i)) U &&
+              outF C (C.rightVars i) ((C.rightGates i).filter (· < i)) U) := by
+        funext U
+        rw [gateVal_eq, side_eq_outF, side_eq_outF]
+      rw [hg]
+      refine le_trans (card_MF_split _ _ _) ?_
+      rw [outF_union, outF_union, pow_succ, mul_two]
+      apply add_le_add
+      · apply ih
+        intro j hj
+        rcases Finset.mem_union.mp hj with h | h
+        · exact hrest j h
+        · exact hlt _ j h
+      · apply ih
+        intro j hj
+        rcases Finset.mem_union.mp hj with h | h
+        · exact hrest j h
+        · exact hlt _ j h
+    · have h' : ∀ j ∈ S, j.val < k := by
+        intro j hj
+        have h1 := hS j hj
+        have h2 : j.val ≠ k := fun h => hk ⟨j, hj, h⟩
+        omega
+      exact le_trans (ih V S h') (Nat.pow_le_pow_right (by norm_num) (Nat.le_succ k))
 
-private lemma strip_disjoint {n : ℕ} (C : AndCountCircuit n) (i : Fin C.size) :
-    Disjoint ((stripCircuit C).leftVars i) ((stripCircuit C).rightVars i) := by
-  rw [Finset.disjoint_left]
-  intro v hL hR
-  have hf := strip_sing_false C v C.size i i.isLt
-  have ht : (stripCircuit C).gateVal {v} i = true := by
-    rw [gateVal_rec (stripCircuit C) {v} i, Bool.and_eq_true]
-    unfold sideTrue
-    simp only [decide_eq_true_eq]
-    exact ⟨Or.inl ⟨v, hL, Finset.mem_singleton_self v⟩, Or.inl ⟨v, hR, Finset.mem_singleton_self v⟩⟩
-  rw [hf] at ht
-  exact Bool.noConfusion ht
-
-private lemma strip_gateVal_iff {n : ℕ} (C : AndCountCircuit n) (U : Finset (Fin n)) :
-    ∀ (m : ℕ) (i : Fin C.size), i.val < m →
-      (C.gateVal U i = true ↔ (∃ v ∈ U, v ∈ singSet C i) ∨ (stripCircuit C).gateVal U i = true) := by
-  intro m
-  induction m with
-  | zero => intro i hi; exact absurd hi (Nat.not_lt_zero _)
-  | succ m ih =>
-    intro i hi
-    constructor
-    · intro hC
-      by_cases hsing : ∃ v ∈ U, v ∈ singSet C i
-      · exact Or.inl hsing
-      · right
-        rw [gateVal_rec C U i, Bool.and_eq_true, sideTrue_iff, sideTrue_iff] at hC
-        rw [gateVal_rec (stripCircuit C) U i, Bool.and_eq_true]
-        unfold sideTrue
-        simp only [decide_eq_true_eq]
-        have liftSide : ∀ (B : Finset (Fin n)) (F : Finset (Fin C.size)),
-            ((∃ x ∈ B, x ∈ U) ∨ ∃ j ∈ F, j < i ∧ C.gateVal U j = true) →
-            ((∃ x ∈ (B ∪ (F.filter (fun j => j < i)).biUnion (singSet C)) \ singSet C i, x ∈ U) ∨
-              ∃ j ∈ F, j < i ∧ (stripCircuit C).gateVal U j = true) := by
-          intro B F hs
-          rcases hs with ⟨x, hxB, hxU⟩ | ⟨j, hjF, hji, hjval⟩
-          · left
-            refine ⟨x, Finset.mem_sdiff.mpr ⟨Finset.mem_union_left _ hxB, fun hxs => hsing ⟨x, hxU, hxs⟩⟩, hxU⟩
-          · rcases (ih j (by have : j.val < i.val := hji; omega)).mp hjval with ⟨x, hxU, hxs⟩ | hjstrip
-            · left
-              refine ⟨x, Finset.mem_sdiff.mpr ⟨Finset.mem_union_right _ (Finset.mem_biUnion.mpr
-                ⟨j, Finset.mem_filter.mpr ⟨hjF, hji⟩, hxs⟩), fun hx2 => hsing ⟨x, hxU, hx2⟩⟩, hxU⟩
-            · exact Or.inr ⟨j, hjF, hji, hjstrip⟩
-        exact ⟨liftSide (C.leftVars i) (C.leftGates i) hC.1,
-          liftSide (C.rightVars i) (C.rightGates i) hC.2⟩
-    · rintro (⟨v, hvU, hvs⟩ | hS)
-      · simp only [singSet, Finset.mem_filter, Finset.mem_univ, true_and] at hvs
-        exact gateVal_mono C (Finset.singleton_subset_iff.mpr hvU) i hvs
-      · rw [gateVal_rec (stripCircuit C) U i, Bool.and_eq_true] at hS
-        unfold sideTrue at hS
-        simp only [decide_eq_true_eq] at hS
-        rw [gateVal_rec C U i, Bool.and_eq_true, sideTrue_iff, sideTrue_iff]
-        have dropSide : ∀ (B : Finset (Fin n)) (F : Finset (Fin C.size)),
-            ((∃ x ∈ (B ∪ (F.filter (fun j => j < i)).biUnion (singSet C)) \ singSet C i, x ∈ U) ∨
-              ∃ j ∈ F, j < i ∧ (stripCircuit C).gateVal U j = true) →
-            ((∃ x ∈ B, x ∈ U) ∨ ∃ j ∈ F, j < i ∧ C.gateVal U j = true) := by
-          intro B F hs
-          rcases hs with ⟨x, hx, hxU⟩ | ⟨j, hjF, hji, hjstrip⟩
-          · have hx1 := (Finset.mem_sdiff.mp hx).1
-            rcases Finset.mem_union.mp hx1 with hxB | hxb
-            · exact Or.inl ⟨x, hxB, hxU⟩
-            · obtain ⟨j, hjf, hxs⟩ := Finset.mem_biUnion.mp hxb
-              obtain ⟨hjF, hji⟩ := Finset.mem_filter.mp hjf
-              simp only [singSet, Finset.mem_filter, Finset.mem_univ, true_and] at hxs
-              exact Or.inr ⟨j, hjF, hji, gateVal_mono C (Finset.singleton_subset_iff.mpr hxU) j hxs⟩
-          · exact Or.inr ⟨j, hjF, hji, (ih j (by have : j.val < i.val := hji; omega)).mpr (Or.inr hjstrip)⟩
-        exact ⟨dropSide (C.leftVars i) (C.leftGates i) hS.1,
-          dropSide (C.rightVars i) (C.rightGates i) hS.2⟩
-
-private lemma strip_eval {n : ℕ} (C : AndCountCircuit n) (U : Finset (Fin n)) :
-    (stripCircuit C).eval U = C.eval U := by
-  apply Bool.eq_iff_iff.mpr
-  rw [eval_iff, eval_iff]
-  constructor
-  · rintro (⟨v, hv, hvU⟩ | ⟨j, hj, hjval⟩)
-    · rcases Finset.mem_union.mp hv with hv0 | hvb
-      · exact Or.inl ⟨v, hv0, hvU⟩
-      · obtain ⟨j, hjO, hvs⟩ := Finset.mem_biUnion.mp hvb
-        simp only [singSet, Finset.mem_filter, Finset.mem_univ, true_and] at hvs
-        exact Or.inr ⟨j, hjO, gateVal_mono C (Finset.singleton_subset_iff.mpr hvU) j hvs⟩
-    · exact Or.inr ⟨j, hj, (strip_gateVal_iff C U C.size j j.isLt).mpr (Or.inr hjval)⟩
-  · rintro (⟨v, hv, hvU⟩ | ⟨j, hj, hjval⟩)
-    · exact Or.inl ⟨v, Finset.mem_union_left _ hv, hvU⟩
-    · rcases (strip_gateVal_iff C U C.size j j.isLt).mp hjval with ⟨v, hvU, hvs⟩ | hjs
-      · exact Or.inl ⟨v, Finset.mem_union_right _ (Finset.mem_biUnion.mpr ⟨j, hj, hvs⟩), hvU⟩
-      · exact Or.inr ⟨j, hj, hjs⟩
-
-private lemma strip_fits {n : ℕ} {G : SimpleGraph (Fin n)} {C : AndCountCircuit n} (h : Fits G C) :
-    Fits G (stripCircuit C) := by
-  intro I hI
-  rw [strip_eval C I]
-  refine ⟨(h I hI).1, fun u hu => ?_⟩
-  rw [strip_eval C (insert u I)]
-  exact (h I hI).2 u hu
-
-private lemma mis_code_bound {n : ℕ} {G : SimpleGraph (Fin n)} {C : AndCountCircuit n}
-    (hfit : Fits G C) (S : Finset (Finset (Fin n))) (hS : ∀ I ∈ S, IsMIS G I)
-    (F : Finset (Fin C.size)) (fixed : Fin C.size → Bool)
-    (hfix : ∀ I ∈ S, ∀ i ∈ F, C.gateVal I i = false → sv C I i (fixed i) = false) :
-    S.card ≤ 2 ^ (Finset.univ \ F).card := by
-  classical
-  let codeFn : {I // I ∈ S} → ({i : Fin C.size // i ∈ Finset.univ \ F} → Bool) :=
-    fun I i => sv C I.1 i.1 false
-  have hinj : Function.Injective codeFn := by
-    intro ⟨I, hI⟩ ⟨J, hJ⟩ heq
-    apply Subtype.ext
-    by_contra hne
-    let f : Fin C.size → Bool := fun i => if i ∈ F then fixed i else sv C I i false
-    have hfI : ∀ i : Fin C.size, C.gateVal I i = false → sv C I i (f i) = false := by
-      intro i hi
-      by_cases hiF : i ∈ F
-      · simp only [f, ite_eq_left hiF]
-        exact hfix I hI i hiF hi
-      · simp only [f, ite_eq_right hiF]
-        cases hb : sv C I i false with
-        | false => exact hb
-        | true =>
-          rw [gate_false_iff] at hi
-          rcases hi with h0 | h1
-          · rw [hb] at h0; exact Bool.noConfusion h0
-          · exact h1
-    have hfJ : ∀ i : Fin C.size, C.gateVal J i = false → sv C J i (f i) = false := by
-      intro i hi
-      by_cases hiF : i ∈ F
-      · simp only [f, ite_eq_left hiF]
-        exact hfix J hJ i hiF hi
-      · simp only [f, ite_eq_right hiF]
-        have hiNF : i ∈ Finset.univ \ F := Finset.mem_sdiff.mpr ⟨Finset.mem_univ i, hiF⟩
-        have hEq := congrFun heq ⟨i, hiNF⟩
-        change sv C I i false = sv C J i false at hEq
-        rw [hEq]
-        cases hb : sv C J i false with
-        | false => exact hb
-        | true =>
-          rw [gate_false_iff] at hi
-          rcases hi with h0 | h1
-          · rw [hb] at h0; exact Bool.noConfusion h0
-          · exact h1
-    have h0 := merge_eval_gen C I J f hfI hfJ (hfit I (hS I hI)).1 (hfit J (hS J hJ)).1
-    have h1 := eval_union_mis_true hfit (hS I hI) (hS J hJ) hne
-    rw [h0] at h1
-    exact Bool.noConfusion h1
-  have hcard := Fintype.card_le_of_injective codeFn hinj
-  simp only [Fintype.card_coe, Fintype.card_fun, Fintype.card_bool] at hcard
-  exact hcard
-
-private lemma hit_side_fix {n : ℕ} (C : AndCountCircuit n) {v : Fin n} {I : Finset (Fin n)}
-    (hvI : v ∈ I) (i : Fin C.size) (s : Bool) (hv : v ∈ varsOf C i s)
-    (hg : C.gateVal I i = false) : sv C I i (!s) = false := by
-  have hhit : sv C I i s = true := sv_hit_mem C hvI i s hv
-  rw [gate_false_iff] at hg
-  cases s with
-  | false =>
-    rcases hg with h0 | h1
-    · rw [hhit] at h0; exact Bool.noConfusion h0
-    · exact h1
-  | true =>
-    rcases hg with h0 | h1
-    · exact h0
-    · rw [hhit] at h1; exact Bool.noConfusion h1
-
-private def usedGates {n : ℕ} (C : AndCountCircuit n) (v : Fin n) : Finset (Fin C.size) :=
-  Finset.univ.filter (fun i : Fin C.size => v ∈ C.leftVars i ∨ v ∈ C.rightVars i)
-
-private lemma vertex_mis_bound {n : ℕ} {G : SimpleGraph (Fin n)} {C : AndCountCircuit n}
-    (hfit : Fits G C) (v : Fin n) (S : Finset (Finset (Fin n)))
-    (hS : ∀ I ∈ S, IsMIS G I ∧ v ∈ I) :
-    S.card ≤ 2 ^ (C.size - (usedGates C v).card) := by
-  classical
-  let F := usedGates C v
-  let fixed : Fin C.size → Bool := fun i => if v ∈ C.leftVars i then true else false
-  have hfix : ∀ I ∈ S, ∀ i ∈ F, C.gateVal I i = false → sv C I i (fixed i) = false := by
-    intro I hI i hiF hg
-    have hvI := (hS I hI).2
-    have hmem : v ∈ C.leftVars i ∨ v ∈ C.rightVars i := (Finset.mem_filter.mp hiF).2
-    by_cases hL : v ∈ C.leftVars i
-    · simp only [fixed, ite_eq_left hL]
-      exact hit_side_fix C hvI i false hL hg
-    · simp only [fixed, ite_eq_right hL]
-      have hR : v ∈ C.rightVars i := hmem.resolve_left hL
-      exact hit_side_fix C hvI i true hR hg
-  have hb := mis_code_bound hfit S (fun I hI => (hS I hI).1) F fixed hfix
-  have hcard : (Finset.univ \ F).card = C.size - F.card := by
-    rw [Finset.card_sdiff]; simp
-  rw [hcard] at hb
-  exact hb
-
-private lemma eval_insert_unused {n : ℕ} (C : AndCountCircuit n) (v : Fin n)
-    (hov : v ∉ C.outVars) (hg : usedGates C v = ∅) (U : Finset (Fin n)) :
-    C.eval (insert v U) = C.eval U := by
-  have hno : ∀ i : Fin C.size, v ∉ C.leftVars i ∧ v ∉ C.rightVars i := by
-    intro i
-    have hi : i ∉ usedGates C v := by rw [hg]; simp
-    simp only [usedGates, Finset.mem_filter, Finset.mem_univ, true_and, not_or] at hi
-    exact hi
-  have hgate : ∀ d : ℕ, ∀ i : Fin C.size,
-      gateValFuel C (insert v U) d i = gateValFuel C U d i := by
-    intro d
-    induction d with
-    | zero => intro _; rfl
-    | succ d ih =>
-      intro i
-      simp only [gateValFuel]
-      have hside : ∀ (B : Finset (Fin n)) (F : Finset (Fin C.size)), v ∉ B →
-          sideTrue (insert v U) B F i (gateValFuel C (insert v U) d) =
-          sideTrue U B F i (gateValFuel C U d) := by
-        intro B F hvB
-        unfold sideTrue
-        refine decide_eq_decide.mpr ?_
-        constructor
-        · rintro (⟨x, hxB, hxU⟩ | ⟨j, hjF, hji, hjv⟩)
-          · rcases Finset.mem_insert.mp hxU with rfl | hxU'
-            · exact absurd hxB hvB
-            · exact Or.inl ⟨x, hxB, hxU'⟩
-          · rw [ih j] at hjv; exact Or.inr ⟨j, hjF, hji, hjv⟩
-        · rintro (⟨x, hxB, hxU⟩ | ⟨j, hjF, hji, hjv⟩)
-          · exact Or.inl ⟨x, hxB, Finset.mem_insert_of_mem hxU⟩
-          · rw [← ih j] at hjv; exact Or.inr ⟨j, hjF, hji, hjv⟩
-      rw [hside _ _ (hno i).1, hside _ _ (hno i).2]
-  apply Bool.eq_iff_iff.mpr
-  rw [eval_iff, eval_iff]
-  constructor
-  · rintro (⟨x, hxO, hxU⟩ | ⟨j, hjO, hjv⟩)
-    · rcases Finset.mem_insert.mp hxU with rfl | hxU'
-      · exact absurd hxO hov
-      · exact Or.inl ⟨x, hxO, hxU'⟩
-    · exact Or.inr ⟨j, hjO, by unfold gateVal at hjv ⊢; rwa [hgate] at hjv⟩
-  · rintro (⟨x, hxO, hxU⟩ | ⟨j, hjO, hjv⟩)
-    · exact Or.inl ⟨x, hxO, Finset.mem_insert_of_mem hxU⟩
-    · exact Or.inr ⟨j, hjO, by unfold gateVal at hjv ⊢; rwa [hgate]⟩
-
-private lemma usedGates_nonempty_of_not_isolated {n : ℕ} {G : SimpleGraph (Fin n)}
-    {C : AndCountCircuit n} (hfit : Fits G C) (v : Fin n)
-    (hni : ∃ I : Finset (Fin n), IsMIS G I ∧ v ∉ I) :
-    1 ≤ (usedGates C v).card := by
-  by_contra h0
-  have hemp : usedGates C v = ∅ := Finset.card_eq_zero.mp (by omega)
-  obtain ⟨I, hI, hvI⟩ := hni
-  have hov : v ∉ C.outVars := by rw [outVars_empty hfit]; simp
-  have heq := eval_insert_unused C v hov hemp I
-  rw [(hfit I hI).1, (hfit I hI).2 v hvI] at heq
-  exact Bool.noConfusion heq
-
-private lemma unique_read_trigger {n : ℕ} (C : AndCountCircuit n) (v : Fin n)
-    (g : Fin C.size) (s : Bool) (hov : v ∉ C.outVars)
-    (honly : ∀ i : Fin C.size, ∀ t : Bool, v ∈ varsOf C i t → i = g ∧ t = s)
-    (I : Finset (Fin n)) (h0 : C.eval I = false) (h1 : C.eval (insert v I) = true) :
-    sv C I g s = false ∧ sv C I g (!s) = true := by
-  have hsame : ∀ (m : ℕ) (i : Fin C.size), i.val < m →
-      (sv C I g s = true ∨ sv C I g (!s) = false) →
-      C.gateVal (insert v I) i = C.gateVal I i := by
-    intro m
-    induction m with
-    | zero => intro i hi; exact absurd hi (Nat.not_lt_zero _)
-    | succ m ih =>
-      intro i hi hcond
-      have hside_eq : ∀ t : Bool, (i ≠ g ∨ t ≠ s) →
-          sv C (insert v I) i t = sv C I i t := by
-        intro t hne
-        have hvnt : v ∉ varsOf C i t := by
-          intro hmem
-          have ⟨h1, h2⟩ := honly i t hmem
-          rcases hne with h | h
-          · exact h h1
-          · exact h h2
-        unfold sv
-        refine decide_eq_decide.mpr ?_
-        constructor
-        · rintro (⟨x, hxB, hxU⟩ | ⟨j, hjF, hji, hjv⟩)
-          · rcases Finset.mem_insert.mp hxU with rfl | hxU'
-            · exact absurd hxB hvnt
-            · exact Or.inl ⟨x, hxB, hxU'⟩
-          · rw [ih j (by have : j.val < i.val := hji; omega) hcond] at hjv
-            exact Or.inr ⟨j, hjF, hji, hjv⟩
-        · rintro (⟨x, hxB, hxU⟩ | ⟨j, hjF, hji, hjv⟩)
-          · exact Or.inl ⟨x, hxB, Finset.mem_insert_of_mem hxU⟩
-          · rw [← ih j (by have : j.val < i.val := hji; omega) hcond] at hjv
-            exact Or.inr ⟨j, hjF, hji, hjv⟩
-      by_cases hig : i = g
-      · subst i
-        rw [gateVal_rec C (insert v I) g, gateVal_rec C I g]
-        change (sv C (insert v I) g false && sv C (insert v I) g true) =
-               (sv C I g false && sv C I g true)
-        have hother : sv C (insert v I) g (!s) = sv C I g (!s) :=
-          hside_eq (!s) (Or.inr (by cases s <;> decide))
-        cases s with
-        | false =>
-          change sv C (insert v I) g true = sv C I g true at hother
-          rw [hother]
-          rcases hcond with hst | hsf
-          · have hst' : sv C (insert v I) g false = true :=
-              sideTrue_mono I (insert v I) _ _ g _ _ (Finset.subset_insert v I)
-                (fun j _ => gateVal_mono C (Finset.subset_insert v I) j) hst
-            rw [hst, hst']
-          · change sv C I g true = false at hsf
-            rw [hsf]; simp
-        | true =>
-          change sv C (insert v I) g false = sv C I g false at hother
-          rw [hother]
-          rcases hcond with hst | hsf
-          · have hst' : sv C (insert v I) g true = true :=
-              sideTrue_mono I (insert v I) _ _ g _ _ (Finset.subset_insert v I)
-                (fun j _ => gateVal_mono C (Finset.subset_insert v I) j) hst
-            rw [hst, hst']
-          · change sv C I g false = false at hsf
-            rw [hsf]; simp
-      · rw [gateVal_rec C (insert v I) i, gateVal_rec C I i]
-        change (sv C (insert v I) i false && sv C (insert v I) i true) =
-               (sv C I i false && sv C I i true)
-        rw [hside_eq false (Or.inl hig), hside_eq true (Or.inl hig)]
-  by_contra hbad
-  have hcond : sv C I g s = true ∨ sv C I g (!s) = false := by
-    cases h1s : sv C I g s <;> cases h2s : sv C I g (!s)
-    · exact Or.inr rfl
-    · exact absurd ⟨h1s, h2s⟩ hbad
-    · exact Or.inl rfl
-    · exact Or.inl rfl
-  have heq : C.eval (insert v I) = C.eval I := by
-    apply Bool.eq_iff_iff.mpr
-    rw [eval_iff, eval_iff]
-    constructor
-    · rintro (⟨x, hxO, hxU⟩ | ⟨j, hjO, hjv⟩)
-      · rcases Finset.mem_insert.mp hxU with rfl | hxU'
-        · exact absurd hxO hov
-        · exact Or.inl ⟨x, hxO, hxU'⟩
-      · rw [hsame C.size j j.isLt hcond] at hjv
-        exact Or.inr ⟨j, hjO, hjv⟩
-    · rintro (⟨x, hxO, hxU⟩ | ⟨j, hjO, hjv⟩)
-      · exact Or.inl ⟨x, hxO, Finset.mem_insert_of_mem hxU⟩
-      · rw [← hsame C.size j j.isLt hcond] at hjv
-        exact Or.inr ⟨j, hjO, hjv⟩
-  rw [h0, h1] at heq
-  exact Bool.noConfusion heq
-
-private lemma two_deg3_kill {n : ℕ} {G : SimpleGraph (Fin n)} {C : AndCountCircuit n}
-    (hfit : Fits G C) (a b : Fin n) (hab : G.Adj a b)
-    (I0 : Finset (Fin n)) (hI0 : IsMIS G I0) (ha0 : a ∉ I0) (hb0 : b ∉ I0)
-    (Sa Sb : Finset (Finset (Fin n)))
-    (hSa : ∀ I ∈ Sa, IsMIS G I ∧ a ∈ I) (hSb : ∀ I ∈ Sb, IsMIS G I ∧ b ∈ I)
-    (hca : 3 ≤ Sa.card) (hcb : 3 ≤ Sb.card) : 4 ≤ C.size := by
-  classical
-  by_contra hlt
-  have hsle : C.size ≤ 3 := by omega
-  let D := stripCircuit C
-  have hDfit : Fits G D := strip_fits hfit
-  have hDsz : D.size ≤ 3 := hsle
-  have hDsz_pos_a := usedGates_nonempty_of_not_isolated hDfit a ⟨I0, hI0, ha0⟩
-  have hDsz_pos_b := usedGates_nonempty_of_not_isolated hDfit b ⟨I0, hI0, hb0⟩
-  have hba := vertex_mis_bound hDfit a Sa hSa
-  have hbb := vertex_mis_bound hDfit b Sb hSb
-  have hua_le : (usedGates D a).card ≤ 1 := by
-    by_contra hge
-    have : D.size - (usedGates D a).card ≤ 1 := by omega
-    have hp := Nat.pow_le_pow_right (by decide : 0 < 2) this
-    omega
-  have hub_le : (usedGates D b).card ≤ 1 := by
-    by_contra hge
-    have : D.size - (usedGates D b).card ≤ 1 := by omega
-    have hp := Nat.pow_le_pow_right (by decide : 0 < 2) this
-    omega
-  have hua1 : (usedGates D a).card = 1 := by omega
-  have hub1 : (usedGates D b).card = 1 := by omega
-  obtain ⟨ga, hga_eq⟩ := Finset.card_eq_one.mp hua1
-  obtain ⟨gb, hgb_eq⟩ := Finset.card_eq_one.mp hub1
-  have hga_mem : a ∈ D.leftVars ga ∨ a ∈ D.rightVars ga := by
-    have : ga ∈ usedGates D a := by rw [hga_eq]; simp
-    exact (Finset.mem_filter.mp this).2
-  have hgb_mem : b ∈ D.leftVars gb ∨ b ∈ D.rightVars gb := by
-    have : gb ∈ usedGates D b := by rw [hgb_eq]; simp
-    exact (Finset.mem_filter.mp this).2
-  obtain ⟨sa, hsa⟩ : ∃ s : Bool, a ∈ varsOf D ga s := by
-    rcases hga_mem with h | h
-    · exact ⟨false, h⟩
-    · exact ⟨true, h⟩
-  obtain ⟨sb, hsb⟩ : ∃ s : Bool, b ∈ varsOf D gb s := by
-    rcases hgb_mem with h | h
-    · exact ⟨false, h⟩
-    · exact ⟨true, h⟩
-  have honly_a : ∀ i : Fin D.size, ∀ t : Bool, a ∈ varsOf D i t → i = ga ∧ t = sa := by
-    intro i t ht
-    have hi : i ∈ usedGates D a := by
-      refine Finset.mem_filter.mpr ⟨Finset.mem_univ i, ?_⟩
-      cases t with
-      | false => exact Or.inl ht
-      | true => exact Or.inr ht
-    rw [hga_eq, Finset.mem_singleton] at hi
-    subst i
-    refine ⟨rfl, ?_⟩
-    by_contra hne
-    have hdisj := strip_disjoint C ga
-    cases sa <;> cases t
-    · exact hne rfl
-    · exact Finset.disjoint_left.mp hdisj hsa ht
-    · exact Finset.disjoint_left.mp hdisj ht hsa
-    · exact hne rfl
-  have honly_b : ∀ i : Fin D.size, ∀ t : Bool, b ∈ varsOf D i t → i = gb ∧ t = sb := by
-    intro i t ht
-    have hi : i ∈ usedGates D b := by
-      refine Finset.mem_filter.mpr ⟨Finset.mem_univ i, ?_⟩
-      cases t with
-      | false => exact Or.inl ht
-      | true => exact Or.inr ht
-    rw [hgb_eq, Finset.mem_singleton] at hi
-    subst i
-    refine ⟨rfl, ?_⟩
-    by_contra hne
-    have hdisj := strip_disjoint C gb
-    cases sb <;> cases t
-    · exact hne rfl
-    · exact Finset.disjoint_left.mp hdisj hsb ht
-    · exact Finset.disjoint_left.mp hdisj ht hsb
-    · exact hne rfl
-  have hov_a : a ∉ D.outVars := by rw [outVars_empty hDfit]; simp
-  have hov_b : b ∉ D.outVars := by rw [outVars_empty hDfit]; simp
-  by_cases hgab : ga = gb
-  · subst gb
-    by_cases hsab : sa = sb
-    · subst sb
-      have hdisjS : Disjoint Sa Sb := by
-        rw [Finset.disjoint_left]
-        intro I hIa hIb
-        exact (hSa I hIa).1.1 a (hSa I hIa).2 b (hSb I hIb).2 hab
-      have hUcard : 6 ≤ (Sa ∪ Sb).card := by
-        rw [Finset.card_union_of_disjoint hdisjS]; omega
-      have hUbound := mis_code_bound hDfit (Sa ∪ Sb)
-        (fun I hI => by rcases Finset.mem_union.mp hI with h | h; exact (hSa I h).1; exact (hSb I h).1)
-        {ga} (fun _ => !sa) (by
-          intro I hI i hi hg
-          rw [Finset.mem_singleton.mp hi] at hg ⊢
-          rcases Finset.mem_union.mp hI with hIa | hIb
-          · exact hit_side_fix D (hSa I hIa).2 ga sa hsa hg
-          · exact hit_side_fix D (hSb I hIb).2 ga sa hsb hg)
-      have hrem : (Finset.univ \ ({ga} : Finset (Fin D.size))).card ≤ 2 := by
-        rw [Finset.card_sdiff]; simp; omega
-      have hp := Nat.pow_le_pow_right (by decide : 0 < 2) hrem
-      omega
-    · have ht1 := unique_read_trigger D a ga sa hov_a honly_a I0 (hDfit I0 hI0).1 ((hDfit I0 hI0).2 a ha0)
-      have ht2 := unique_read_trigger D b ga sb hov_b honly_b I0 (hDfit I0 hI0).1 ((hDfit I0 hI0).2 b hb0)
-      have hsb_eq : sb = !sa := by cases sa <;> cases sb <;> simp_all
-      rw [hsb_eq] at ht2
-      rw [ht1.2] at ht2
-      exact Bool.noConfusion ht2.1
-  ·
-
-    have hSb_bound := mis_code_bound hDfit Sb (fun I hI => (hSb I hI).1)
-      {ga, gb} (fun i => if i = ga then sa else !sb) (by
-        intro I hI i hi hg
-        rcases Finset.mem_insert.mp hi with hi_eq | hgb'
-        · rw [hi_eq]
-          simp only [ite_true]
-          have haI : a ∉ I := fun haIn => (hSb I hI).1.1 a haIn b (hSb I hI).2 hab
-          exact (unique_read_trigger D a ga sa hov_a honly_a I
-            (hDfit I (hSb I hI).1).1 ((hDfit I (hSb I hI).1).2 a haI)).1
-        · rw [Finset.mem_singleton.mp hgb'] at hg ⊢
-          have hne : gb ≠ ga := Ne.symm hgab
-          simp only [ite_eq_right hne]
-          exact hit_side_fix D (hSb I hI).2 gb sb hsb hg)
-    have hcard2 : ({ga, gb} : Finset (Fin D.size)).card = 2 := Finset.card_pair hgab
-    have hrem : (Finset.univ \ ({ga, gb} : Finset (Fin D.size))).card ≤ 1 := by
-      rw [Finset.card_sdiff]; simp [hcard2]; omega
-    have hp := Nat.pow_le_pow_right (by decide : 0 < 2) hrem
-    omega
-
-private def adjacency (a b : Fin 8) : Prop := (a.val = 0 ∧ b.val = 1) ∨ (a.val = 1 ∧ b.val = 0) ∨ (a.val = 0 ∧ b.val = 2) ∨ (a.val = 2 ∧ b.val = 0) ∨ (a.val = 1 ∧ b.val = 6) ∨ (a.val = 6 ∧ b.val = 1) ∨ (a.val = 2 ∧ b.val = 3) ∨ (a.val = 3 ∧ b.val = 2) ∨ (a.val = 2 ∧ b.val = 7) ∨ (a.val = 7 ∧ b.val = 2) ∨ (a.val = 3 ∧ b.val = 4) ∨ (a.val = 4 ∧ b.val = 3) ∨ (a.val = 3 ∧ b.val = 7) ∨ (a.val = 7 ∧ b.val = 3) ∨ (a.val = 4 ∧ b.val = 5) ∨ (a.val = 5 ∧ b.val = 4) ∨ (a.val = 4 ∧ b.val = 6) ∨ (a.val = 6 ∧ b.val = 4) ∨ (a.val = 5 ∧ b.val = 6) ∨ (a.val = 6 ∧ b.val = 5) ∨ (a.val = 5 ∧ b.val = 7) ∨ (a.val = 7 ∧ b.val = 5) ∨ (a.val = 6 ∧ b.val = 7) ∨ (a.val = 7 ∧ b.val = 6)
-private instance : DecidableRel adjacency := fun _ _ => by unfold adjacency; infer_instance
-private def graph : SimpleGraph (Fin 8) where
-  Adj := adjacency
-  symm := by constructor; decide
-  loopless := by constructor; decide
-private instance : DecidableRel graph.Adj := inferInstanceAs (DecidableRel adjacency)
-private def outside : Finset (Fin 8) := {2, 6}
-private theorem outsideMIS : IsMIS graph outside := by unfold IsMIS; decide
-private def family0 : Finset (Finset (Fin 8)) := {{0, 3, 5}, {0, 3, 6}, {0, 4, 7}}
-private theorem members0 : ∀ I ∈ family0, IsMIS graph I ∧ (0 : Fin 8) ∈ I := by
-  intro I hI
-  simp only [family0, Finset.mem_insert, Finset.mem_singleton] at hI
-  rcases hI with rfl | rfl | rfl
-  all_goals unfold IsMIS
-  all_goals decide
-private def family1 : Finset (Finset (Fin 8)) := {{1, 2, 4}, {1, 2, 5}, {1, 3, 5}}
-private theorem members1 : ∀ I ∈ family1, IsMIS graph I ∧ (1 : Fin 8) ∈ I := by
-  intro I hI
-  simp only [family1, Finset.mem_insert, Finset.mem_singleton] at hI
-  rcases hI with rfl | rfl | rfl
-  all_goals unfold IsMIS
-  all_goals decide
-private theorem refutes (C : AndCountCircuit 8) (hs : C.size ≤ 3) (hf : Fits graph C) : False := by
-  have bound := two_deg3_kill hf 0 1 (by decide) outside outsideMIS (by decide) (by decide)
-    family0 family1 members0 members1 (by decide) (by decide)
+/-- An AND-count circuit of size `s` has at most `2 ^ s` maximal false sets; so a family of more
+  than `2 ^ K` sets that every candidate circuit must make maximal false rules out every circuit
+  of size `≤ K`. -/
+theorem no_circuit {K : ℕ} (P : Finset (Fin n) → Prop) (M : Finset (Finset (Fin n)))
+    (hM : ∀ I ∈ M, P I) (hK : 2 ^ K < M.card) :
+    ¬ ∃ C : AndCountCircuit n, C.WellFormed ∧ C.size ≤ K ∧ ∀ I : Finset (Fin n), P I →
+      C.eval I = false ∧ ∀ u : Fin n, u ∉ I → C.eval (insert u I) = true := by
+  intro h
+  obtain ⟨C, _, hs, hC⟩ := h
+  have hsub : M ⊆ MF (outF C C.outVars C.outGates) := by
+    intro I hI
+    rw [mem_MF]
+    exact hC I (hM I hI)
+  have h1 := Finset.card_le_card hsub
+  have h2 := card_MF_outF C C.size C.outVars C.outGates (fun j _ => j.isLt)
+  have h3 : 2 ^ C.size ≤ 2 ^ K := Nat.pow_le_pow_right (by norm_num) hs
   omega
+
+theorem mem_MF_zero (C : AndCountCircuit n) (V : Finset (Fin n)) (Z : Finset (Fin n))
+    (hZ : Z ∈ MF (outF C V ∅)) (x : Fin n) : x ∈ Z ↔ x ∉ V := by
+  rw [mem_MF] at hZ
+  obtain ⟨h0, h1⟩ := hZ
+  have h0' : ∀ v ∈ V, v ∉ Z := by
+    intro v hv hvZ
+    have : outF C V ∅ Z = true := by unfold outF; simp only [decide_eq_true_eq]; exact Or.inl ⟨v, hv, hvZ⟩
+    rw [this] at h0; exact Bool.noConfusion h0
+  constructor
+  · intro hx hxV; exact h0' x hxV hx
+  · intro hxV
+    by_contra hxZ
+    have h2 := h1 x hxZ
+    unfold outF at h2
+    simp only [decide_eq_true_eq, Finset.notMem_empty, false_and, exists_false, or_false] at h2
+    obtain ⟨v, hv, hvU⟩ := h2
+    rcases Finset.mem_insert.mp hvU with h | h
+    · subst h; exact hxV hv
+    · exact h0' v hv h
+
+/-- How many sides of gate `i` miss the vertex `x` (0, 1 or 2). -/
+def nfree (C : AndCountCircuit n) (x : Fin n) (i : ℕ) : ℕ :=
+  if h : i < C.size then
+    (if x ∈ C.leftVars ⟨i, h⟩ then 0 else 1) + (if x ∈ C.rightVars ⟨i, h⟩ then 0 else 1)
+  else 1
+
+/-- Tight case: if `2 ^ k` sets are maximal false for the OR of `V` and gates below `k`, then the
+  number of them containing `x` is `0` when `x ∈ V`, else the product of `nfree` over the gates
+  below `k`. -/
+theorem tight (C : AndCountCircuit n) : ∀ k : ℕ, ∀ (V : Finset (Fin n)) (S : Finset (Fin C.size)),
+    (∀ j ∈ S, j.val < k) → ∀ M : Finset (Finset (Fin n)), M ⊆ MF (outF C V S) → M.card = 2 ^ k →
+    ∀ x : Fin n, (M.filter (fun Z => x ∈ Z)).card =
+      if x ∈ V then 0 else ∏ i ∈ Finset.range k, nfree C x i := by
+  intro k
+  induction k with
+  | zero =>
+    intro V S hS M hM hc x
+    have hS0 : S = ∅ := Finset.eq_empty_of_forall_notMem (fun j hj => absurd (hS j hj) (Nat.not_lt_zero _))
+    subst hS0
+    rw [pow_zero, Finset.card_eq_one] at hc
+    obtain ⟨Z, rfl⟩ := hc
+    have hZ := mem_MF_zero C V Z (hM (Finset.mem_singleton_self Z)) x
+    rw [Finset.prod_range_zero]
+    by_cases hx : x ∈ Z
+    · have hxV : x ∉ V := hZ.mp hx
+      rw [Finset.filter_singleton]
+      simp [hx, hxV]
+    · have hxV : x ∈ V := by by_contra h; exact hx (hZ.mpr h)
+      rw [Finset.filter_singleton]
+      simp [hx, hxV]
+  | succ k ih =>
+    intro V S hS M hM hc x
+    by_cases hk : ∃ i ∈ S, i.val = k
+    · obtain ⟨i, hiS, hik⟩ := hk
+      have hlt : ∀ (F : Finset (Fin C.size)), ∀ j ∈ F.filter (· < i), j.val < k := by
+        intro F j hj
+        have := (Finset.mem_filter.mp hj).2
+        have : j.val < i.val := this
+        omega
+      have hrest : ∀ j ∈ S.erase i, j.val < k := by
+        intro j hj
+        obtain ⟨hji, hjS⟩ := Finset.mem_erase.mp hj
+        have h1 := hS j hjS
+        have h2 : j.val ≠ k := fun h => hji (Fin.ext (by omega))
+        omega
+      have hall : ∀ T : Finset (Fin C.size), ∀ j ∈ S.erase i ∪ T.filter (· < i), j.val < k := by
+        intro T j hj
+        rcases Finset.mem_union.mp hj with h | h
+        · exact hrest j h
+        · exact hlt _ j h
+      have hF : outF C V S = fun U => outF C V (S.erase i) U ||
+            (outF C (C.leftVars i) ((C.leftGates i).filter (· < i)) U &&
+              outF C (C.rightVars i) ((C.rightGates i).filter (· < i)) U) := by
+        rw [outF_erase C V S i hiS]
+        funext U
+        rw [gateVal_eq, side_eq_outF, side_eq_outF]
+      set FA := outF C (V ∪ C.leftVars i) (S.erase i ∪ (C.leftGates i).filter (· < i)) with hFA
+      set FB := outF C (V ∪ C.rightVars i) (S.erase i ∪ (C.rightGates i).filter (· < i)) with hFB
+      have hsplit : M ⊆ MF FA ∪ MF FB := by
+        intro Z hZ
+        have := MF_split _ _ _ (hF ▸ hM hZ)
+        rw [outF_union, outF_union] at this
+        exact this
+      set MA := M.filter (fun Z => Z ∈ MF FA) with hMA
+      set MB := M.filter (fun Z => Z ∉ MF FA) with hMB
+      have hMAsub : MA ⊆ MF FA := fun Z hZ => (Finset.mem_filter.mp hZ).2
+      have hMBsub : MB ⊆ MF FB := by
+        intro Z hZ
+        obtain ⟨hZM, hZA⟩ := Finset.mem_filter.mp hZ
+        rcases Finset.mem_union.mp (hsplit hZM) with h | h
+        · exact absurd h hZA
+        · exact h
+      have hA := le_trans (Finset.card_le_card hMAsub) (card_MF_outF C k _ _ (hall _))
+      have hB := le_trans (Finset.card_le_card hMBsub) (card_MF_outF C k _ _ (hall _))
+      have hsum : MA.card + MB.card = M.card := Finset.card_filter_add_card_filter_not (s := M) (fun Z => Z ∈ MF FA)
+      rw [hc, pow_succ] at hsum
+      have hcA : MA.card = 2 ^ k := by omega
+      have hcB : MB.card = 2 ^ k := by omega
+      have eA := ih _ _ (hall _) MA hMAsub hcA x
+      have eB := ih _ _ (hall _) MB hMBsub hcB x
+      have hcount : (M.filter (fun Z => x ∈ Z)).card =
+          (MA.filter (fun Z => x ∈ Z)).card + (MB.filter (fun Z => x ∈ Z)).card := by
+        rw [hMA, hMB, Finset.filter_comm (p := fun Z => Z ∈ MF FA), Finset.filter_comm (p := fun Z => Z ∉ MF FA)]
+        exact (Finset.card_filter_add_card_filter_not (fun Z => Z ∈ MF FA)).symm
+      rw [hcount, eA, eB, Finset.prod_range_succ]
+      have hki : k < C.size := by have := i.isLt; omega
+      have hnf : nfree C x k = (if x ∈ C.leftVars i then 0 else 1) + (if x ∈ C.rightVars i then 0 else 1) := by
+        unfold nfree
+        simp only [hki, ↓reduceDIte]
+        have : (⟨k, hki⟩ : Fin C.size) = i := Fin.ext hik.symm
+        rw [this]
+      rw [hnf]
+      simp only [Finset.mem_union]
+      by_cases hV : x ∈ V
+      · simp [hV]
+      · by_cases hL : x ∈ C.leftVars i <;> by_cases hR : x ∈ C.rightVars i <;> simp [hV, hL, hR, mul_two]
+    · have h' : ∀ j ∈ S, j.val < k := by
+        intro j hj
+        have h1 := hS j hj
+        have h2 : j.val ≠ k := fun h => hk ⟨j, hj, h⟩
+        omega
+      have := le_trans (Finset.card_le_card hM) (card_MF_outF C k V S h')
+      rw [hc, pow_succ] at this
+      have : 0 < 2 ^ k := by positivity
+      omega
+
+theorem nfree_le (C : AndCountCircuit n) (x : Fin n) (i : ℕ) : nfree C x i ≤ 2 := by
+  unfold nfree
+  split_ifs <;> omega
+
+/-- The tight case for three ANDs: eight sets that every candidate circuit must make maximal false,
+  and a vertex in 3, 5, 6 or 7 of them, rule out every circuit with at most three ANDs. -/
+theorem no_circuit_tight (P : Finset (Fin n) → Prop) (M : Finset (Finset (Fin n))) (x : Fin n)
+    (hM : ∀ I ∈ M, P I) (hcard : M.card = 8)
+    (hx : (M.filter (fun Z => x ∈ Z)).card ∈ ({3, 5, 6, 7} : Finset ℕ)) :
+    ¬ ∃ C : AndCountCircuit n, C.WellFormed ∧ C.size ≤ 3 ∧ ∀ I : Finset (Fin n), P I →
+      C.eval I = false ∧ ∀ u : Fin n, u ∉ I → C.eval (insert u I) = true := by
+  intro h
+  obtain ⟨C, _, hs, hC⟩ := h
+  have hsub : M ⊆ MF (outF C C.outVars C.outGates) := by
+    intro I hI
+    rw [mem_MF]
+    exact hC I (hM I hI)
+  have hle := le_trans (Finset.card_le_card hsub) (card_MF_outF C C.size C.outVars C.outGates (fun j _ => j.isLt))
+  have h3 : C.size = 3 := by
+    rw [hcard] at hle
+    by_contra hne
+    have : C.size ≤ 2 := by omega
+    have : 2 ^ C.size ≤ 2 ^ 2 := Nat.pow_le_pow_right (by norm_num) this
+    omega
+  have e := tight C 3 C.outVars C.outGates (fun j _ => h3 ▸ j.isLt) M hsub (by rw [hcard]; norm_num) x
+  rw [e] at hx
+  split_ifs at hx
+  · simp at hx
+  · have a0 := nfree_le C x 0
+    have a1 := nfree_le C x 1
+    have a2 := nfree_le C x 2
+    simp only [Finset.prod_range_succ, Finset.prod_range_zero, one_mul] at hx
+    interval_cases (nfree C x 0) <;> interval_cases (nfree C x 1) <;> interval_cases (nfree C x 2) <;> simp at hx
+
 end PEqualNP.Outside.L_meta_138233_aux
-open PEqualNP.Outside.L_meta_138233_aux in
-theorem PEqualNP.Outside.L_meta_138233 : ¬ (let adj : Fin 8 → Fin 8 → Prop := fun a b => (a.val = 0 ∧ b.val = 1) ∨ (a.val = 1 ∧ b.val = 0) ∨ (a.val = 0 ∧ b.val = 2) ∨ (a.val = 2 ∧ b.val = 0) ∨ (a.val = 1 ∧ b.val = 6) ∨ (a.val = 6 ∧ b.val = 1) ∨ (a.val = 2 ∧ b.val = 3) ∨ (a.val = 3 ∧ b.val = 2) ∨ (a.val = 2 ∧ b.val = 7) ∨ (a.val = 7 ∧ b.val = 2) ∨ (a.val = 3 ∧ b.val = 4) ∨ (a.val = 4 ∧ b.val = 3) ∨ (a.val = 3 ∧ b.val = 7) ∨ (a.val = 7 ∧ b.val = 3) ∨ (a.val = 4 ∧ b.val = 5) ∨ (a.val = 5 ∧ b.val = 4) ∨ (a.val = 4 ∧ b.val = 6) ∨ (a.val = 6 ∧ b.val = 4) ∨ (a.val = 5 ∧ b.val = 6) ∨ (a.val = 6 ∧ b.val = 5) ∨ (a.val = 5 ∧ b.val = 7) ∨ (a.val = 7 ∧ b.val = 5) ∨ (a.val = 6 ∧ b.val = 7) ∨ (a.val = 7 ∧ b.val = 6); ∃ C : PEqualNP.AndCount.AndCountCircuit 8, C.WellFormed ∧ C.size ≤ 3 ∧ ∀ I : Finset (Fin 8), ((∀ a ∈ I, ∀ b ∈ I, ¬ adj a b) ∧ (∀ u : Fin 8, u ∉ I → ∃ a ∈ I, adj u a)) → C.eval I = false ∧ ∀ u : Fin 8, u ∉ I → C.eval (insert u I) = true) := by
-  rintro ⟨C, _, hs, hf⟩
-  exact refutes C hs hf
+
+-- the 8 maximal independent sets of the graph; vertex 0 lies in 3 of them
+set_option synthInstance.maxHeartbeats 0 in
+set_option synthInstance.maxSize 100000 in
+theorem PEqualNP.Outside.L_meta_138233 :
+    ¬ (let adj : Fin 8 → Fin 8 → Prop := fun a b => (a.val = 0 ∧ b.val = 1) ∨ (a.val = 1 ∧ b.val = 0) ∨ (a.val = 0 ∧ b.val = 2) ∨ (a.val = 2 ∧ b.val = 0) ∨ (a.val = 1 ∧ b.val = 6) ∨ (a.val = 6 ∧ b.val = 1) ∨ (a.val = 2 ∧ b.val = 3) ∨ (a.val = 3 ∧ b.val = 2) ∨ (a.val = 2 ∧ b.val = 7) ∨ (a.val = 7 ∧ b.val = 2) ∨ (a.val = 3 ∧ b.val = 4) ∨ (a.val = 4 ∧ b.val = 3) ∨ (a.val = 3 ∧ b.val = 7) ∨ (a.val = 7 ∧ b.val = 3) ∨ (a.val = 4 ∧ b.val = 5) ∨ (a.val = 5 ∧ b.val = 4) ∨ (a.val = 4 ∧ b.val = 6) ∨ (a.val = 6 ∧ b.val = 4) ∨ (a.val = 5 ∧ b.val = 6) ∨ (a.val = 6 ∧ b.val = 5) ∨ (a.val = 5 ∧ b.val = 7) ∨ (a.val = 7 ∧ b.val = 5) ∨ (a.val = 6 ∧ b.val = 7) ∨ (a.val = 7 ∧ b.val = 6); ∃ C : PEqualNP.AndCount.AndCountCircuit 8, C.WellFormed ∧ C.size ≤ 3 ∧ ∀ I : Finset (Fin 8), ((∀ a ∈ I, ∀ b ∈ I, ¬ adj a b) ∧ (∀ u : Fin 8, u ∉ I → ∃ a ∈ I, adj u a)) → C.eval I = false ∧ ∀ u : Fin 8, u ∉ I → C.eval (insert u I) = true) := by
+  intro h
+  simp only [] at h
+  exact PEqualNP.Outside.L_meta_138233_aux.no_circuit_tight _ ({{1, 2, 4}, {1, 2, 5}, {0, 3, 5}, {1, 3, 5}, {2, 6}, {0, 3, 6}, {0, 4, 7}, {1, 4, 7}} : Finset (Finset (Fin 8))) 0
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) h
