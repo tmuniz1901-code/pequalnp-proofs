@@ -987,9 +987,12 @@ def filtL (p : ℕ × ℕ × ℕ → Bool) (l : List (ℕ × ℕ × ℕ)) : List
 def pickE (e : ℕ) (S : List (ℕ × ℕ × ℕ)) (zw : ℕ) (l : List (ℕ × ℕ × ℕ)) : List (ℕ × ℕ × ℕ) :=
   (fun W : List ℕ => filtL (fun x => orB (andB (Nat.beq (Nat.mod e 2) 1) (Nat.beq x.1 zw)) (memN x.1 W)) l)
     (selW (Nat.div e 2) S)
-/-- the menu entries first, then the full search -/
+/-- the menu entries only: a kid no entry kills is kept (and must then be in the next level) -/
+def menuE (M : List ℕ) (S : List (ℕ × ℕ × ℕ)) (zw : ℕ) (l : List (ℕ × ℕ × ℕ)) (m : ℕ) : Bool :=
+  List.rec (motive := fun _ => Bool) false (fun e _ ih => orB (clqSub l (pickE e S zw l) m) ih) M
+/-- no menu: the full search -/
 def clqMenu (M : List ℕ) (S : List (ℕ × ℕ × ℕ)) (zw : ℕ) (l : List (ℕ × ℕ × ℕ)) (m : ℕ) : Bool :=
-  List.rec (motive := fun _ => Bool) (clqKill l m) (fun e _ ih => orB (clqSub l (pickE e S zw l) m) ih) M
+  List.rec (motive := fun _ => Bool) (clqKill l m) (fun e rest _ => menuE (e :: rest) S zw l m) M
 
 /-- the filter on a candidate of size `sz` with tables `A` at fuel `k` with NOT budget `t` -/
 def keepF (k t sz : ℕ) (A : ℕ × ℕ) (nC : ℕ → ℕ) (cK : ℕ → Bool) : Bool :=
@@ -1695,17 +1698,25 @@ theorem filtL_sublist (p : ℕ × ℕ × ℕ → Bool) : ∀ l : List (ℕ × �
     · exact (filtL_sublist p l).cons x
     · exact (filtL_sublist p l).cons₂ x
 
+theorem menuE_sound {l : List (ℕ × ℕ × ℕ)} (hl : ∀ e ∈ l, GoodE e) (hn : (l.map Prod.fst).Nodup)
+    {S : List (ℕ × ℕ × ℕ)} {zw m : ℕ} : ∀ {M : List ℕ}, menuE M S zw l m = true →
+    ∃ C β, clq evW (evW TT) (setOf l) C β ∧ m ≤ C.card + β.toNat
+  | [], h => by cases h
+  | e :: M, h => by
+    change orB (clqSub l (pickE e S zw l) m) (menuE M S zw l m) = true at h
+    rw [orB_eq, Bool.or_eq_true] at h
+    rcases h with h | h
+    · have hsub : (pickE e S zw l).Sublist l := filtL_sublist _ l
+      exact clqSub_sound hl (fun _ hx => hsub.subset hx) (hn.sublist (hsub.map _)) h
+    · exact menuE_sound hl hn h
+
 theorem clqMenu_sound {l : List (ℕ × ℕ × ℕ)} (hl : ∀ e ∈ l, GoodE e) (hn : (l.map Prod.fst).Nodup)
     {S : List (ℕ × ℕ × ℕ)} {zw m : ℕ} : ∀ {M : List ℕ}, clqMenu M S zw l m = true →
     ∃ C β, clq evW (evW TT) (setOf l) C β ∧ m ≤ C.card + β.toNat
   | [], h => clqKill_sound hl hn h
   | e :: M, h => by
-    change orB (clqSub l (pickE e S zw l) m) (clqMenu M S zw l m) = true at h
-    rw [orB_eq, Bool.or_eq_true] at h
-    rcases h with h | h
-    · have hsub : (pickE e S zw l).Sublist l := filtL_sublist _ l
-      exact clqSub_sound hl (fun _ hx => hsub.subset hx) (hn.sublist (hsub.map _)) h
-    · exact clqMenu_sound hl hn h
+    change menuE (e :: M) S zw l m = true at h
+    exact menuE_sound hl hn h
 end Clq
 
 section Keep
@@ -2569,6 +2580,112 @@ theorem lev_sound (j : ℕ) (L ML next : List (List ℕ)) (h : chkLev j L ML nex
     have hx := hsub' _ (mem_dedupS (mem_expandL hmem ML hkey))
     exact hn _ hx t' ws' rfl hnd' (by rw [hfs]; exact tail)
 
+/-- the next level as its chunks, each with its largest key -/
+def flatB (B : List (List ℕ × List (List ℕ))) : List (List ℕ) :=
+  List.rec (motive := fun _ => List (List ℕ)) [] (fun b _ ih => b.2 ++ ih) B
+
+/-- `xs` (sorted) lies in the chunks `B` (sorted); a chunk whose largest key is below `x` is skipped whole -/
+def subWB : ℕ → List (List ℕ) → List (List ℕ × List (List ℕ)) → Bool :=
+  Nat.rec (motive := fun _ => List (List ℕ) → List (List ℕ × List (List ℕ)) → Bool)
+    (fun xs _ => List.rec (motive := fun _ => Bool) true (fun _ _ _ => false) xs)
+    (fun _ ih xs B => List.rec (motive := fun _ => Bool) true
+      (fun x xs' _ => List.rec (motive := fun _ => Bool) false
+        (fun b B' _ => Bool.rec
+            (List.rec (motive := fun _ => Bool) (ih (x :: xs') B')
+              (fun y ys' _ => Bool.rec (Bool.rec false (ih (x :: xs') ((b.1, ys') :: B')) (lexLt y x))
+                (ih xs' ((b.1, y :: ys') :: B')) (eqL x y)) b.2)
+            (ih (x :: xs') B') (lexLt b.1 x)) B) xs)
+
+theorem subWB_sound : ∀ (n : ℕ) (xs : List (List ℕ)) (B : List (List ℕ × List (List ℕ))),
+    subWB n xs B = true → ∀ x ∈ xs, x ∈ flatB B := by
+  intro n; induction n with
+  | zero =>
+    intro xs B h x hx
+    cases xs with
+    | nil => exact absurd hx (by simp)
+    | cons _ _ => change false = true at h; cases h
+  | succ n ih =>
+    intro xs B h x hx
+    cases xs with
+    | nil => exact absurd hx (by simp)
+    | cons x0 xs' =>
+      cases B with
+      | nil => change false = true at h; cases h
+      | cons b B' =>
+        obtain ⟨mx, c⟩ := b
+        change Bool.rec (motive := fun _ => Bool)
+            (List.rec (motive := fun _ => Bool) (subWB n (x0 :: xs') B')
+              (fun y ys' _ => Bool.rec (motive := fun _ => Bool)
+                (Bool.rec (motive := fun _ => Bool) false (subWB n (x0 :: xs') ((mx, ys') :: B')) (lexLt y x0))
+                (subWB n xs' ((mx, y :: ys') :: B')) (eqL x0 y)) c)
+            (subWB n (x0 :: xs') B') (lexLt mx x0) = true at h
+        change x ∈ c ++ flatB B'
+        cases hm : lexLt mx x0
+        · rw [hm] at h
+          cases c with
+          | nil => exact List.mem_append_right _ (ih _ _ h x hx)
+          | cons y ys' =>
+            change Bool.rec (motive := fun _ => Bool)
+                (Bool.rec (motive := fun _ => Bool) false (subWB n (x0 :: xs') ((mx, ys') :: B')) (lexLt y x0))
+                (subWB n xs' ((mx, y :: ys') :: B')) (eqL x0 y) = true at h
+            cases he : eqL x0 y
+            · rw [he] at h
+              cases hl : lexLt y x0
+              · rw [hl] at h; cases h
+              · rw [hl] at h
+                have h2 : x ∈ ys' ++ flatB B' := ih _ _ h x hx
+                rcases List.mem_append.mp h2 with h1 | h1
+                · exact List.mem_append_left _ (List.mem_cons_of_mem _ h1)
+                · exact List.mem_append_right _ h1
+            · rw [he] at h
+              rcases List.mem_cons.mp hx with rfl | hx'
+              · rw [eqL_eq _ _ he]; exact List.mem_append_left _ List.mem_cons_self
+              · exact ih _ _ h x hx'
+        · rw [hm] at h
+          exact List.mem_append_right _ (ih _ _ h x hx)
+
+def chkLevB (j : ℕ) (L ML : List (List ℕ)) (W : List (List ℕ × List (List ℕ))) : Bool :=
+  andB (smallL L) (andB (noGoalL L) (subWB FUEL (dedupS (expandL j L ML)) W))
+
+theorem dead_flat_nil {k : ℕ} : ∀ key ∈ flatB [], deadK k key := by
+  intro key h
+  change key ∈ ([] : List (List ℕ)) at h
+  exact absurd h (by simp)
+
+theorem dead_flat_cons {k : ℕ} {mx : List ℕ} {c : List (List ℕ)} {B : List (List ℕ × List (List ℕ))}
+    (hc : ∀ key ∈ c, deadK k key) (hB : ∀ key ∈ flatB B, deadK k key) :
+    ∀ key ∈ flatB ((mx, c) :: B), deadK k key := by
+  intro key h
+  change key ∈ c ++ flatB B at h
+  rcases List.mem_append.mp h with h | h
+  · exact hc key h
+  · exact hB key h
+
+theorem lev_soundB (j : ℕ) (L ML : List (List ℕ)) (W : List (List ℕ × List (List ℕ))) (h : chkLevB j L ML W = true)
+    (hn : ∀ key ∈ flatB W, deadK j key) : ∀ key ∈ L, deadK (j + 1) key := by
+  unfold chkLevB at h
+  rw [andB_eq, andB_eq, Bool.and_eq_true, Bool.and_eq_true] at h
+  obtain ⟨hsm, hng, hsub⟩ := h
+  intro key hkey t ws hk hnd hl
+  subst hk
+  have hsmall := smallL_spec hsm _ hkey
+  have hS : ∀ e ∈ mkL ws, GoodE e := good_mkL (fun w hw => hsmall w (List.mem_cons_of_mem _ hw))
+  have hSn : ((mkL ws).map Prod.fst).Nodup := by rw [fst_mkL]; exact hnd
+  have hset : setOf (mkL ws) = ws.toFinset := setOf_mkL ws
+  rw [← hset] at hl
+  have hsub' := subWB_sound _ _ _ hsub
+  rcases first_live2 hl with h1 | ⟨a, ha, d, hd, had, c, hc, hzs, rest, hs, tail⟩ |
+    ⟨t', rfl, a, ha, hc, hzs, rest, hs, tail⟩
+  · rw [hset] at h1
+    exact noGoalL_spec hng _ hkey t ws rfl (singleton_list hnd h1)
+  · obtain ⟨ws', hmem, hnd', hfs⟩ := kid_bin hS hSn ha hd had c hc hzs hs tail
+    have hx := hsub' _ (mem_dedupS (mem_expandL hmem ML hkey))
+    exact hn _ hx t ws' rfl hnd' (by rw [hfs]; exact tail)
+  · obtain ⟨ws', hmem, hnd', hfs⟩ := kid_not hS hSn ha hc hzs hs tail
+    have hx := hsub' _ (mem_dedupS (mem_expandL hmem ML hkey))
+    exact hn _ hx t' ws' rfl hnd' (by rw [hfs]; exact tail)
+
+
 theorem all_dead_nil {k : ℕ} : ∀ key ∈ ([] : List (List ℕ)), deadK k key := by
   intro key h; cases h
 
@@ -2886,19 +3003,9 @@ end Bridge
 
 section Main
 
-def DW : List (List ℕ) := [
-  [0x33ff555577ff, 0x1155115555555555, 0x8000800080008000, 0x8080808080808080, 0x8800000088000000, 0x8800880000000000, 0x8800880080008000, 0x8800880088000000, 0x8800880088008800, 0x8880880088808800, 0x8880888088808880, 0x8888000088880000, 0x8888880000000000, 0x8888880088008800, 0x8888880088888800, 0x8888888800000000, 0x8888888880808080, 0x8888888888008800, 0x8888888888880000, 0x8888888888888888, 0xa000a000a000a000, 0xa0a00000a0a00000, 0xa0a0a0a000000000, 0xa0a0a0a0a0a0a0a0, 0xa8008800a8008800, 0xa800a800a800a800, 0xa888a888a888a888, 0xa8a00000a8a00000, 0xa8a08800a8a08800, 0xa8a0a8a000000000, 0xa8a0a8a088008800, 0xa8a0a8a0a0a0a0a0, 0xa8a0a8a0a8a0a8a0, 0xa8a88888a8a88888, 0xa8a8a8a0a8a8a8a0, 0xa8a8a8a800000000, 0xa8a8a8a888888888, 0xa8a8a8a8a0a0a0a0, 0xa8a8a8a8a8a8a8a8, 0xaa000000aa000000, 0xaa00880000000000, 0xaa00880088008800, 0xaa008800aa008800, 0xaa00aa0000000000, 0xaa00aa0088008800, 0xaa00aa00a000a000, 0xaa00aa00aa000000, 0xaa00aa00aa00aa00, 0xaa80aa80aa80aa80, 0xaa888888aa888888, 0xaa88aa00aa88aa00, 0xaa88aa8800000000, 0xaa88aa8888888888, 0xaa88aa88aa00aa00, 0xaa88aa88aa88aa88, 0xaaa0a8a0aaa0a8a0, 0xaaa0aa00aaa0aa00, 0xaaa0aaa000000000, 0xaaa0aaa0a0a0a0a0, 0xaaa0aaa0aa00aa00, 0xaaa0aaa0aaa0aaa0, 0xaaa8aaa8aaa8aaa8, 0xaaaa000000000000, 0xaaaa0000aaaa0000],
-  [0xaaaa880000000000, 0xaaaa880088008800, 0xaaaa8800aaaa0000, 0xaaaa8800aaaa8800, 0xaaaa888800000000, 0xaaaa888888888888, 0xaaaa8888aaaa0000, 0xaaaa8888aaaa8888, 0xaaaaa0a0aaaaa0a0, 0xaaaaa8a0aaaaa8a0, 0xaaaaa8a8aaaaa8a8, 0xaaaaaa0000000000, 0xaaaaaa00aa00aa00, 0xaaaaaa00aaaa0000, 0xaaaaaa00aaaaaa00, 0xaaaaaa88aaaaaa88, 0xaaaaaaa0aaaaaaa0, 0xaaaaaaaa00000000, 0xaaaaaaaa80008000, 0xaaaaaaaa80808080, 0xaaaaaaaa88000000, 0xaaaaaaaa88008800, 0xaaaaaaaa88880000, 0xaaaaaaaa88888800, 0xaaaaaaaa88888888, 0xaaaaaaaaa000a000, 0xaaaaaaaaa0a00000, 0xaaaaaaaaa0a0a0a0, 0xaaaaaaaaa8a0a8a0, 0xaaaaaaaaa8a8a8a8, 0xaaaaaaaaaa000000, 0xaaaaaaaaaa008800, 0xaaaaaaaaaa00aa00, 0xaaaaaaaaaa88aa88, 0xaaaaaaaaaaa0aaa0, 0xaaaaaaaaaaaa0000, 0xaaaaaaaaaaaa8800, 0xaaaaaaaaaaaa8888, 0xaaaaaaaaaaaaa0a0, 0xaaaaaaaaaaaaaa00, 0xaaaaaaaaaaaaaaaa, 0xc0000000c0000000, 0xc000c00000000000, 0xc000c000c000c000, 0xc0c00000c0c00000, 0xc0c0c000c0c0c000, 0xc0c0c0c000000000, 0xc0c0c0c0c0c0c0c0, 0xc8008800c8008800, 0xc800c80088008800, 0xc800c800c800c800, 0xc888c888c888c888, 0xc8c0c8c0c8c0c8c0, 0xc8c88888c8c88888, 0xc8c8c800c8c8c800, 0xc8c8c8c888888888, 0xc8c8c8c8c8c8c8c8, 0xcc00000000000000, 0xcc000000cc000000, 0xcc00880000000000, 0xcc00880088008800, 0xcc008800cc000000, 0xcc008800cc008800, 0xcc00c000cc00c000],
-  [0xcc00c800cc00c800, 0xcc00cc0000000000, 0xcc00cc0088008800, 0xcc00cc00c000c000, 0xcc00cc00c800c800, 0xcc00cc00cc000000, 0xcc00cc00cc008800, 0xcc00cc00cc00cc00, 0xcc80cc00cc80cc00, 0xcc80cc80cc00cc00, 0xcc80cc80cc80cc80, 0xcc888888cc888888, 0xcc88cc00cc00cc00, 0xcc88cc00cc88cc00, 0xcc88cc80cc88cc80, 0xcc88cc8888888888, 0xcc88cc88cc00cc00, 0xcc88cc88cc88cc88, 0xccc0cc00cc00cc00, 0xccc0cc00ccc0cc00, 0xccc0cc80ccc0cc80, 0xccc0ccc0cc00cc00, 0xccc0ccc0ccc0ccc0, 0xccc8cc00ccc8cc00, 0xccc8ccc8ccc8ccc8, 0xcccc000000000000, 0xcccc0000cccc0000, 0xcccc8800cccc8800, 0xcccc888800000000, 0xcccc888888888888, 0xcccc8888cccc0000, 0xcccc8888cccc8888, 0xccccc0c0ccccc0c0, 0xccccc800ccccc800, 0xccccc8c8ccccc8c8, 0xcccccc0000000000, 0xcccccc0088888800, 0xcccccc00cc00cc00, 0xcccccc00cc88cc00, 0xcccccc00ccc0cc00, 0xcccccc00cccc8800, 0xcccccc00cccccc00, 0xcccccc80cccccc80, 0xcccccc88cccccc88, 0xccccccc0ccccccc0, 0xcccccccc00000000, 0xcccccccc88008800, 0xcccccccc88888888, 0xccccccccc0c0c0c0, 0xccccccccc8c8c8c8, 0xcccccccccc00cc00, 0xcccccccccc88cc88, 0xccccccccccc0ccc0, 0xcccccccccccc0000, 0xcccccccccccc8888, 0xcccccccccccccc00, 0xcccccccccccccccc, 0xe0a0e0a0e0a0e0a0, 0xe0e0e0e0e0e0e0e0, 0xea00ea00ea00ea00, 0xeaaa0000eaaa0000, 0xeaaaaaaaeaaaaaaa, 0xeaaaeaaaeaaaeaaa, 0xeaea0000eaea0000],
-  [0xeaeaaaaaeaeaaaaa, 0xeaeaeaeaeaeaeaea, 0xec00cc00ec00cc00, 0xec00ec00cc00cc00, 0xec00ec00ec00ec00, 0xeca00000eca00000, 0xeca0a8a0eca0a8a0, 0xeca0cc00eca0cc00, 0xeca0eca0cc00cc00, 0xeca0eca0eca0eca0, 0xeccceccceccceccc, 0xece0a8a0ece0a8a0, 0xecec0000ecec0000, 0xececa8a0ececa8a0, 0xececccccececcccc, 0xececec00ececec00, 0xecececa0ecececa0, 0xececececcccccccc, 0xecececececececec, 0xee00aa00ee00aa00, 0xee00cc00cc00cc00, 0xee00cc00ee00cc00, 0xee00ec00ee00ec00, 0xee00ee00aa00aa00, 0xee00ee00cc00cc00, 0xee00ee00ee00ee00, 0xeeaa0000aaaa0000, 0xeeaa0000eeaa0000, 0xeeaaaaaa00000000, 0xeeaaaaaaaaaaaaaa, 0xeeaaaaaacc000000, 0xeeaaaaaaeeaaaaaa, 0xeeaacc00cc00cc00, 0xeeaacc00eeaacc00, 0xeeaaeca0eeaaeca0, 0xeeaaeeaa00000000, 0xeeaaeeaaaaaaaaaa, 0xeeaaeeaacc00cc00, 0xeeaaeeaaeeaaeeaa, 0xeeccaa00eeccaa00, 0xeecccccceecccccc, 0xeecceecceecceecc, 0xeeee0000aaaa0000, 0xeeee0000eeee0000, 0xeeeeaaaa00000000, 0xeeeeaaaaaaaaaaaa, 0xeeeeaaaacccc0000, 0xeeeeaaaaeeeeaaaa, 0xeeeecc00eeeecc00, 0xeeeecccccccccccc, 0xeeeecccceeeecccc, 0xeeeeececeeeeecec, 0xeeeeee00eeeeee00, 0xeeeeeeaaeeeeeeaa, 0xeeeeeeee00000000, 0xeeeeeeeeaaaaaaaa, 0xeeeeeeeecccccccc, 0xeeeeeeeeeeeeeeee, 0xf0000000f0000000, 0xf000c000f000c000, 0xf000f00000000000, 0xf000f000f000f000, 0xf0a0f0a0f0a0f0a0, 0xf0c0f0c0f0c0f0c0],
-  [0xf0f0000000000000, 0xf0f00000f0f00000, 0xf0f08000f0f08000, 0xf0f0a0a0f0f0a0a0, 0xf0f0c000f0f0c000, 0xf0f0c0c0f0f0c0c0, 0xf0f0e0a0f0f0e0a0, 0xf0f0f000f0f0f000, 0xf0f0f0f000000000, 0xf0f0f0f0a0a0a0a0, 0xf0f0f0f0c000c000, 0xf0f0f0f0c0c0c0c0, 0xf0f0f0f0e0a0e0a0, 0xf0f0f0f0e0e0e0e0, 0xf0f0f0f0f000f000, 0xf0f0f0f0f0a0f0a0, 0xf0f0f0f0f0f00000, 0xf0f0f0f0f0f0a0a0, 0xf0f0f0f0f0f0f0f0, 0xf800f800f800f800, 0xf8f00000f8f00000, 0xf8f0880088008800, 0xf8f08800f8f08800, 0xf8f0a8a0f8f0a8a0, 0xf8f0f0f0f8f0f0f0, 0xf8f0f8f0f0f0f0f0, 0xf8f0f8f0f8f0f8f0, 0xf8f80000f8f80000, 0xf8f88800f8f88800, 0xf8f88888f8f88888, 0xf8f8f0f0f8f8f0f0, 0xf8f8f8f0f8f8f8f0, 0xf8f8f8f8f8f8f8f8, 0xfa00aa00fa00aa00, 0xfa00c800fa00c800, 0xfa00fa00aa00aa00, 0xfa00fa00fa00fa00, 0xfaaa0000faaa0000, 0xfaaaaaaafaaaaaaa, 0xfaaafaaafaaafaaa, 0xfaf00000faf00000, 0xfaf08800faf08800, 0xfaf0aa00faf0aa00, 0xfaf0f0f0faf0f0f0, 0xfaf0f8f0faf0f8f0, 0xfaf0faf0faf0faf0, 0xfafa0000aaaa0000, 0xfafa0000fafa0000, 0xfafa8800fafa8800, 0xfafaaaaa00000000, 0xfafaaaaaaaaaaaaa, 0xfafaaaaaf0f00000, 0xfafaaaaafafaaaaa, 0xfafac800fafac800, 0xfafac8c8fafac8c8, 0xfafaf0f0f0f0f0f0, 0xfafaf0f0fafaf0f0, 0xfafaf8f0fafaf8f0, 0xfafafa00fafafa00, 0xfafafafa00000000, 0xfafafafaaaaaaaaa, 0xfafafafaf0f0f0f0, 0xfafafafafafafafa, 0xfc00cc00cc00cc00],
-  [0xfc00cc00fc00cc00, 0xfc00ec00fc00ec00, 0xfc00fc00cc00cc00, 0xfc00fc00fc00fc00, 0xfca0a8a0fca0a8a0, 0xfcccccccfccccccc, 0xfcccfcccfcccfccc, 0xfcf00000fcf00000, 0xfcf0a8a0a8a0a8a0, 0xfcf0a8a0fcf0a8a0, 0xfcf0cc00cc00cc00, 0xfcf0cc00fcf0cc00, 0xfcf0eca0fcf0eca0, 0xfcf0f0f0fcf0f0f0, 0xfcf0f8f0fcf0f8f0, 0xfcf0fcf000000000, 0xfcf0fcf0cc00cc00, 0xfcf0fcf0f0f0f0f0, 0xfcf0fcf0fcf0fcf0, 0xfcfc0000fcfc0000, 0xfcfca8a0fcfca8a0, 0xfcfca8a8fcfca8a8, 0xfcfccc00fcfccc00, 0xfcfccccccccccccc, 0xfcfcccccfcfccccc, 0xfcfcececfcfcecec, 0xfcfcf0f0fcfcf0f0, 0xfcfcfc00fcfcfc00, 0xfcfcfcf0fcfcfcf0, 0xfcfcfcfc00000000, 0xfcfcfcfccccccccc, 0xfcfcfcfcf0f0f0f0, 0xfcfcfcfcfcfcfcfc, 0xfe00cc00fe00cc00, 0xfe00fe00fe00fe00, 0xfefa0000fefa0000, 0xfefaaaaafefaaaaa, 0xfefacc00fefacc00, 0xfefaeeaafefaeeaa, 0xfefafefafefafefa, 0xfefe0000fefe0000, 0xfefeaaaafefeaaaa, 0xfefeccccfefecccc, 0xfefefefefefefefe, 0xff00000000000000, 0xff000000ff000000, 0xff008800ff008800, 0xff00aa0000000000, 0xff00aa00aa00aa00, 0xff00aa00ff000000, 0xff00aa00ff00aa00, 0xff00c800ff00c800, 0xff00cc0000000000, 0xff00cc00aa008800, 0xff00cc00cc00cc00, 0xff00cc00ee00cc00, 0xff00cc00fc00cc00, 0xff00cc00ff008800, 0xff00cc00ff00cc00, 0xff00ec00ff00ec00, 0xff00ee00ff00ee00, 0xff00f000ff00f000, 0xff00fa00ff00fa00, 0xff00fc00ff00fc00],
-  [0xff00ff0000000000, 0xff00ff0088008800, 0xff00ff00aa00aa00, 0xff00ff00cc00cc00, 0xff00ff00ee00ee00, 0xff00ff00f000f000, 0xff00ff00fa00fa00, 0xff00ff00fc00fc00, 0xff00ff00ff000000, 0xff00ff00ff00aa00, 0xff00ff00ff00cc00, 0xff00ff00ff00ff00, 0xff80ff80ff80ff80, 0xff888888ff888888, 0xff88ff00ff88ff00, 0xff88ff88ff88ff88, 0xffa00000ffa00000, 0xffa0a8a0ffa0a8a0, 0xffa0cc80ffa0cc80, 0xffa0eca0ffa0eca0, 0xffa0ff00ffa0ff00, 0xffa0ffa0ff00ff00, 0xffa0ffa0ffa0ffa0, 0xffaa0000aaaa0000, 0xffaa0000ffaa0000, 0xffaaaaaa00000000, 0xffaaaaaaaaaaaaaa, 0xffaaaaaaff000000, 0xffaaaaaaffaaaaaa, 0xffaacc00ffaacc00, 0xffaacc88ffaacc88, 0xffaaeeaaffaaeeaa, 0xffaaff00ff00ff00, 0xffaaff00ffaaff00, 0xffaaffa0ffaaffa0, 0xffaaffaa00000000, 0xffaaffaaaaaaaaaa, 0xffaaffaaff00ff00, 0xffaaffaaffaaffaa, 0xffc0ff00ffc0ff00, 0xffc0ffc0ffc0ffc0, 0xffcc0000ffcc0000, 0xffccaa88ffccaa88, 0xffcccc00ffcccc00, 0xffcccccccccccccc, 0xffccccccffcccccc, 0xffccff00ff00ff00, 0xffccff00ffccff00, 0xffccffcc00000000, 0xffccffcccccccccc, 0xffccffccff00ff00, 0xffccffccffccffcc, 0xffee0000ffee0000, 0xffeeaaaaffeeaaaa, 0xffeeccccffeecccc, 0xffeeff00ffeeff00, 0xffeeffeeffeeffee, 0xfff00000fff00000, 0xfff0a8a0fff0a8a0, 0xfff0aaa0fff0aaa0, 0xfff0cc00fff0cc00, 0xfff0ccc0fff0ccc0, 0xfff0f0f0fff0f0f0, 0xfff0fcf0fff0fcf0],
-  [0xfff0ff00ff00ff00, 0xfff0ff00fff0ff00, 0xfff0ffa0fff0ffa0, 0xfff0fff000000000, 0xfff0fff0f0f0f0f0, 0xfff0fff0ff00ff00, 0xfff0fff0fff0fff0, 0xfffa0000fffa0000, 0xfffaaaaafffaaaaa, 0xfffaff00fffaff00, 0xfffafffafffafffa, 0xfffc0000fffc0000, 0xfffcccccfffccccc, 0xfffcff00fffcff00, 0xfffcfffcfffcfffc, 0xffff000000000000, 0xffff0000aaaa0000, 0xffff0000cc000000, 0xffff0000cccc0000, 0xffff0000eeaa0000, 0xffff0000eeee0000, 0xffff0000f0f00000, 0xffff0000fafa0000, 0xffff0000fcf00000, 0xffff0000fcfc0000, 0xffff0000ff000000, 0xffff0000ffaa0000, 0xffff0000fff00000, 0xffff0000ffff0000, 0xffff880000000000, 0xffff880088008800, 0xffff8800aaaa8800, 0xffff8800ffff0000, 0xffff8800ffff8800, 0xffff888800000000, 0xffff888888888888, 0xffff8888ffff0000, 0xffff8888ffff8888, 0xffffa0a0ffffa0a0, 0xffffa8a0a8a0a8a0, 0xffffa8a0ffffa8a0, 0xffffa8a8ffffa8a8, 0xffffaa0000000000, 0xffffaa00aa00aa00, 0xffffaa00ffff0000, 0xffffaa00ffffaa00, 0xffffaa88ffffaa88, 0xffffaaa0ffffaaa0, 0xffffaaaa00000000, 0xffffaaaaaaaaaaaa, 0xffffaaaacc008800, 0xffffaaaacccc8888, 0xffffaaaaeeaaaaaa, 0xffffaaaaeeeeaaaa, 0xffffaaaaf0f0a0a0, 0xffffaaaafafaaaaa, 0xffffaaaaff00aa00, 0xffffaaaaffaaaaaa, 0xffffaaaaffff0000, 0xffffaaaaffff8800, 0xffffaaaaffff8888, 0xffffaaaaffffa0a0, 0xffffaaaaffffaa00, 0xffffaaaaffffaaaa],
-  [0xffffc000ffffc000, 0xffffc0c0ffffc0c0, 0xffffc800ffffc800, 0xffffc8c8ffffc8c8, 0xffffcc0000000000, 0xffffcc00aaaa8800, 0xffffcc00cc00cc00, 0xffffcc00cccccc00, 0xffffcc00eeaacc00, 0xffffcc00fcf0cc00, 0xffffcc00ff00cc00, 0xffffcc00ffff0000, 0xffffcc00ffff8800, 0xffffcc00ffffcc00, 0xffffcc80ffffcc80, 0xffffcc88ffffcc88, 0xffffccc0ffffccc0, 0xffffcccc00000000, 0xffffccccaaaa8888, 0xffffcccccccccccc, 0xffffcccceeeecccc, 0xffffccccfcfccccc, 0xffffccccff00cc00, 0xffffccccffcccccc, 0xffffccccffff0000, 0xffffccccffff8888, 0xffffccccffffcc00, 0xffffccccffffcccc, 0xffffeaaaffffeaaa, 0xffffec00ffffec00, 0xffffeca0ffffeca0, 0xffffececffffecec, 0xffffee00ffffee00, 0xffffeeaa00000000, 0xffffeeaacc00cc00, 0xffffeeaaeeaaeeaa, 0xffffeeaaffffaaaa, 0xffffeeaaffffeeaa, 0xffffeeeeffffeeee, 0xfffff000fffff000, 0xfffff0f000000000, 0xfffff0f0f0f0f0f0, 0xfffff0f0ffff0000, 0xfffff0f0fffff0f0, 0xfffff8f0fffff8f0, 0xfffffa00fffffa00, 0xfffffafafffffafa, 0xfffffc00fffffc00, 0xfffffcf0fffffcf0, 0xfffffcfcfffffcfc, 0xffffff0000000000, 0xffffff00aaaaaa00, 0xffffff00cccccc00, 0xffffff00ff00ff00, 0xffffff00ffaaff00, 0xffffff00ffccff00, 0xffffff00fff0ff00, 0xffffff00ffff0000, 0xffffff00ffffaa00, 0xffffff00ffffcc00, 0xffffff00ffffff00, 0xffffffa0ffffffa0, 0xffffffaaffffffaa, 0xffffffccffffffcc],
-  [0xfffffff0fffffff0, 0xffffffff00000000, 0xffffffff80008000, 0xffffffff80808080, 0xffffffff88000000, 0xffffffff88008800, 0xffffffff88880000, 0xffffffff88888800, 0xffffffff88888888, 0xffffffffa000a000, 0xffffffffa0a00000, 0xffffffffa0a0a0a0, 0xffffffffa8a0a8a0, 0xffffffffa8a8a8a8, 0xffffffffaa000000, 0xffffffffaa008800, 0xffffffffaa00aa00, 0xffffffffaa88aa88, 0xffffffffaaa0aaa0, 0xffffffffaaaa0000, 0xffffffffaaaa8800, 0xffffffffaaaa8888, 0xffffffffaaaaa0a0, 0xffffffffaaaaaa00, 0xffffffffaaaaaaaa, 0xffffffffc0000000, 0xffffffffc000c000, 0xffffffffc0c00000, 0xffffffffc0c0c0c0, 0xffffffffcc000000, 0xffffffffcc00cc00, 0xffffffffcccc0000, 0xffffffffcccccc00, 0xffffffffcccccccc, 0xffffffffeeaaeeaa, 0xffffffffeeeeeeee, 0xfffffffff0000000, 0xfffffffff000f000, 0xfffffffff0f00000, 0xfffffffff0f0a0a0, 0xfffffffff0f0f0f0, 0xfffffffff8f08800, 0xfffffffffafa0000, 0xfffffffffafaaaaa, 0xfffffffffafafafa, 0xfffffffffcf0fcf0, 0xfffffffffcfcfcfc, 0xffffffffff000000, 0xffffffffff00cc00, 0xffffffffff00ff00, 0xffffffffffaaffaa, 0xffffffffffccffcc, 0xfffffffffff0fff0, 0xffffffffffff0000, 0xffffffffffffaaaa, 0xffffffffffffcc00, 0xffffffffffffcccc, 0xfffffffffffff0f0, 0xffffffffffffff00]]
+def DWN : ℕ := 0xffffffffffffff00fffffffffffff0f0ffffffffffffccccffffffffffffcc00ffffffffffffaaaaffffffffffff0000fffffffffff0fff0ffffffffffccffccffffffffffaaffaaffffffffff00ff00ffffffffff00cc00ffffffffff000000fffffffffcfcfcfcfffffffffcf0fcf0fffffffffafafafafffffffffafaaaaafffffffffafa0000fffffffff8f08800fffffffff0f0f0f0fffffffff0f0a0a0fffffffff0f00000fffffffff000f000fffffffff0000000ffffffffeeeeeeeeffffffffeeaaeeaaffffffffccccccccffffffffcccccc00ffffffffcccc0000ffffffffcc00cc00ffffffffcc000000ffffffffc0c0c0c0ffffffffc0c00000ffffffffc000c000ffffffffc0000000ffffffffaaaaaaaaffffffffaaaaaa00ffffffffaaaaa0a0ffffffffaaaa8888ffffffffaaaa8800ffffffffaaaa0000ffffffffaaa0aaa0ffffffffaa88aa88ffffffffaa00aa00ffffffffaa008800ffffffffaa000000ffffffffa8a8a8a8ffffffffa8a0a8a0ffffffffa0a0a0a0ffffffffa0a00000ffffffffa000a000ffffffff88888888ffffffff88888800ffffffff88880000ffffffff88008800ffffffff88000000ffffffff80808080ffffffff80008000ffffffff00000000fffffff0fffffff0ffffffccffffffccffffffaaffffffaaffffffa0ffffffa0ffffff00ffffff00ffffff00ffffcc00ffffff00ffffaa00ffffff00ffff0000ffffff00fff0ff00ffffff00ffccff00ffffff00ffaaff00ffffff00ff00ff00ffffff00cccccc00ffffff00aaaaaa00ffffff0000000000fffffcfcfffffcfcfffffcf0fffffcf0fffffc00fffffc00fffffafafffffafafffffa00fffffa00fffff8f0fffff8f0fffff0f0fffff0f0fffff0f0ffff0000fffff0f0f0f0f0f0fffff0f000000000fffff000fffff000ffffeeeeffffeeeeffffeeaaffffeeaaffffeeaaffffaaaaffffeeaaeeaaeeaaffffeeaacc00cc00ffffeeaa00000000ffffee00ffffee00ffffececffffececffffeca0ffffeca0ffffec00ffffec00ffffeaaaffffeaaaffffccccffffccccffffccccffffcc00ffffccccffff8888ffffccccffff0000ffffccccffccccccffffccccff00cc00ffffccccfcfcccccffffcccceeeeccccffffccccccccccccffffccccaaaa8888ffffcccc00000000ffffccc0ffffccc0ffffcc88ffffcc88ffffcc80ffffcc80ffffcc00ffffcc00ffffcc00ffff8800ffffcc00ffff0000ffffcc00ff00cc00ffffcc00fcf0cc00ffffcc00eeaacc00ffffcc00cccccc00ffffcc00cc00cc00ffffcc00aaaa8800ffffcc0000000000ffffc8c8ffffc8c8ffffc800ffffc800ffffc0c0ffffc0c0ffffc000ffffc000ffffaaaaffffaaaaffffaaaaffffaa00ffffaaaaffffa0a0ffffaaaaffff8888ffffaaaaffff8800ffffaaaaffff0000ffffaaaaffaaaaaaffffaaaaff00aa00ffffaaaafafaaaaaffffaaaaf0f0a0a0ffffaaaaeeeeaaaaffffaaaaeeaaaaaaffffaaaacccc8888ffffaaaacc008800ffffaaaaaaaaaaaaffffaaaa00000000ffffaaa0ffffaaa0ffffaa88ffffaa88ffffaa00ffffaa00ffffaa00ffff0000ffffaa00aa00aa00ffffaa0000000000ffffa8a8ffffa8a8ffffa8a0ffffa8a0ffffa8a0a8a0a8a0ffffa0a0ffffa0a0ffff8888ffff8888ffff8888ffff0000ffff888888888888ffff888800000000ffff8800ffff8800ffff8800ffff0000ffff8800aaaa8800ffff880088008800ffff880000000000ffff0000ffff0000ffff0000fff00000ffff0000ffaa0000ffff0000ff000000ffff0000fcfc0000ffff0000fcf00000ffff0000fafa0000ffff0000f0f00000ffff0000eeee0000ffff0000eeaa0000ffff0000cccc0000ffff0000cc000000ffff0000aaaa0000ffff000000000000fffcfffcfffcfffcfffcff00fffcff00fffcccccfffcccccfffc0000fffc0000fffafffafffafffafffaff00fffaff00fffaaaaafffaaaaafffa0000fffa0000fff0fff0fff0fff0fff0fff0ff00ff00fff0fff0f0f0f0f0fff0fff000000000fff0ffa0fff0ffa0fff0ff00fff0ff00fff0ff00ff00ff00fff0fcf0fff0fcf0fff0f0f0fff0f0f0fff0ccc0fff0ccc0fff0cc00fff0cc00fff0aaa0fff0aaa0fff0a8a0fff0a8a0fff00000fff00000ffeeffeeffeeffeeffeeff00ffeeff00ffeeccccffeeccccffeeaaaaffeeaaaaffee0000ffee0000ffccffccffccffccffccffccff00ff00ffccffccccccccccffccffcc00000000ffccff00ffccff00ffccff00ff00ff00ffccccccffccccccffccccccccccccccffcccc00ffcccc00ffccaa88ffccaa88ffcc0000ffcc0000ffc0ffc0ffc0ffc0ffc0ff00ffc0ff00ffaaffaaffaaffaaffaaffaaff00ff00ffaaffaaaaaaaaaaffaaffaa00000000ffaaffa0ffaaffa0ffaaff00ffaaff00ffaaff00ff00ff00ffaaeeaaffaaeeaaffaacc88ffaacc88ffaacc00ffaacc00ffaaaaaaffaaaaaaffaaaaaaff000000ffaaaaaaaaaaaaaaffaaaaaa00000000ffaa0000ffaa0000ffaa0000aaaa0000ffa0ffa0ffa0ffa0ffa0ffa0ff00ff00ffa0ff00ffa0ff00ffa0eca0ffa0eca0ffa0cc80ffa0cc80ffa0a8a0ffa0a8a0ffa00000ffa00000ff88ff88ff88ff88ff88ff00ff88ff00ff888888ff888888ff80ff80ff80ff80ff00ff00ff00ff00ff00ff00ff00cc00ff00ff00ff00aa00ff00ff00ff000000ff00ff00fc00fc00ff00ff00fa00fa00ff00ff00f000f000ff00ff00ee00ee00ff00ff00cc00cc00ff00ff00aa00aa00ff00ff0088008800ff00ff0000000000ff00fc00ff00fc00ff00fa00ff00fa00ff00f000ff00f000ff00ee00ff00ee00ff00ec00ff00ec00ff00cc00ff00cc00ff00cc00ff008800ff00cc00fc00cc00ff00cc00ee00cc00ff00cc00cc00cc00ff00cc00aa008800ff00cc0000000000ff00c800ff00c800ff00aa00ff00aa00ff00aa00ff000000ff00aa00aa00aa00ff00aa0000000000ff008800ff008800ff000000ff000000ff00000000000000fefefefefefefefefefeccccfefeccccfefeaaaafefeaaaafefe0000fefe0000fefafefafefafefafefaeeaafefaeeaafefacc00fefacc00fefaaaaafefaaaaafefa0000fefa0000fe00fe00fe00fe00fe00cc00fe00cc00fcfcfcfcfcfcfcfcfcfcfcfcf0f0f0f0fcfcfcfcccccccccfcfcfcfc00000000fcfcfcf0fcfcfcf0fcfcfc00fcfcfc00fcfcf0f0fcfcf0f0fcfcececfcfcececfcfcccccfcfcccccfcfcccccccccccccfcfccc00fcfccc00fcfca8a8fcfca8a8fcfca8a0fcfca8a0fcfc0000fcfc0000fcf0fcf0fcf0fcf0fcf0fcf0f0f0f0f0fcf0fcf0cc00cc00fcf0fcf000000000fcf0f8f0fcf0f8f0fcf0f0f0fcf0f0f0fcf0eca0fcf0eca0fcf0cc00fcf0cc00fcf0cc00cc00cc00fcf0a8a0fcf0a8a0fcf0a8a0a8a0a8a0fcf00000fcf00000fcccfcccfcccfcccfcccccccfcccccccfca0a8a0fca0a8a0fc00fc00fc00fc00fc00fc00cc00cc00fc00ec00fc00ec00fc00cc00fc00cc00fc00cc00cc00cc00fafafafafafafafafafafafaf0f0f0f0fafafafaaaaaaaaafafafafa00000000fafafa00fafafa00fafaf8f0fafaf8f0fafaf0f0fafaf0f0fafaf0f0f0f0f0f0fafac8c8fafac8c8fafac800fafac800fafaaaaafafaaaaafafaaaaaf0f00000fafaaaaaaaaaaaaafafaaaaa00000000fafa8800fafa8800fafa0000fafa0000fafa0000aaaa0000faf0faf0faf0faf0faf0f8f0faf0f8f0faf0f0f0faf0f0f0faf0aa00faf0aa00faf08800faf08800faf00000faf00000faaafaaafaaafaaafaaaaaaafaaaaaaafaaa0000faaa0000fa00fa00fa00fa00fa00fa00aa00aa00fa00c800fa00c800fa00aa00fa00aa00f8f8f8f8f8f8f8f8f8f8f8f0f8f8f8f0f8f8f0f0f8f8f0f0f8f88888f8f88888f8f88800f8f88800f8f80000f8f80000f8f0f8f0f8f0f8f0f8f0f8f0f0f0f0f0f8f0f0f0f8f0f0f0f8f0a8a0f8f0a8a0f8f08800f8f08800f8f0880088008800f8f00000f8f00000f800f800f800f800f0f0f0f0f0f0f0f0f0f0f0f0f0f0a0a0f0f0f0f0f0f00000f0f0f0f0f0a0f0a0f0f0f0f0f000f000f0f0f0f0e0e0e0e0f0f0f0f0e0a0e0a0f0f0f0f0c0c0c0c0f0f0f0f0c000c000f0f0f0f0a0a0a0a0f0f0f0f000000000f0f0f000f0f0f000f0f0e0a0f0f0e0a0f0f0c0c0f0f0c0c0f0f0c000f0f0c000f0f0a0a0f0f0a0a0f0f08000f0f08000f0f00000f0f00000f0f0000000000000f0c0f0c0f0c0f0c0f0a0f0a0f0a0f0a0f000f000f000f000f000f00000000000f000c000f000c000f0000000f0000000eeeeeeeeeeeeeeeeeeeeeeeecccccccceeeeeeeeaaaaaaaaeeeeeeee00000000eeeeeeaaeeeeeeaaeeeeee00eeeeee00eeeeececeeeeececeeeecccceeeecccceeeecccccccccccceeeecc00eeeecc00eeeeaaaaeeeeaaaaeeeeaaaacccc0000eeeeaaaaaaaaaaaaeeeeaaaa00000000eeee0000eeee0000eeee0000aaaa0000eecceecceecceecceecccccceecccccceeccaa00eeccaa00eeaaeeaaeeaaeeaaeeaaeeaacc00cc00eeaaeeaaaaaaaaaaeeaaeeaa00000000eeaaeca0eeaaeca0eeaacc00eeaacc00eeaacc00cc00cc00eeaaaaaaeeaaaaaaeeaaaaaacc000000eeaaaaaaaaaaaaaaeeaaaaaa00000000eeaa0000eeaa0000eeaa0000aaaa0000ee00ee00ee00ee00ee00ee00cc00cc00ee00ee00aa00aa00ee00ec00ee00ec00ee00cc00ee00cc00ee00cc00cc00cc00ee00aa00ee00aa00ececececececececececececccccccccecececa0ecececa0ececec00ececec00ececccccececccccececa8a0ececa8a0ecec0000ecec0000ece0a8a0ece0a8a0eccceccceccceccceca0eca0eca0eca0eca0eca0cc00cc00eca0cc00eca0cc00eca0a8a0eca0a8a0eca00000eca00000ec00ec00ec00ec00ec00ec00cc00cc00ec00cc00ec00cc00eaeaeaeaeaeaeaeaeaeaaaaaeaeaaaaaeaea0000eaea0000eaaaeaaaeaaaeaaaeaaaaaaaeaaaaaaaeaaa0000eaaa0000ea00ea00ea00ea00e0e0e0e0e0e0e0e0e0a0e0a0e0a0e0a0cccccccccccccccccccccccccccccc00cccccccccccc8888cccccccccccc0000ccccccccccc0ccc0cccccccccc88cc88cccccccccc00cc00ccccccccc8c8c8c8ccccccccc0c0c0c0cccccccc88888888cccccccc88008800cccccccc00000000ccccccc0ccccccc0cccccc88cccccc88cccccc80cccccc80cccccc00cccccc00cccccc00cccc8800cccccc00ccc0cc00cccccc00cc88cc00cccccc00cc00cc00cccccc0088888800cccccc0000000000ccccc8c8ccccc8c8ccccc800ccccc800ccccc0c0ccccc0c0cccc8888cccc8888cccc8888cccc0000cccc888888888888cccc888800000000cccc8800cccc8800cccc0000cccc0000cccc000000000000ccc8ccc8ccc8ccc8ccc8cc00ccc8cc00ccc0ccc0ccc0ccc0ccc0ccc0cc00cc00ccc0cc80ccc0cc80ccc0cc00ccc0cc00ccc0cc00cc00cc00cc88cc88cc88cc88cc88cc88cc00cc00cc88cc8888888888cc88cc80cc88cc80cc88cc00cc88cc00cc88cc00cc00cc00cc888888cc888888cc80cc80cc80cc80cc80cc80cc00cc00cc80cc00cc80cc00cc00cc00cc00cc00cc00cc00cc008800cc00cc00cc000000cc00cc00c800c800cc00cc00c000c000cc00cc0088008800cc00cc0000000000cc00c800cc00c800cc00c000cc00c000cc008800cc008800cc008800cc000000cc00880088008800cc00880000000000cc000000cc000000cc00000000000000c8c8c8c8c8c8c8c8c8c8c8c888888888c8c8c800c8c8c800c8c88888c8c88888c8c0c8c0c8c0c8c0c888c888c888c888c800c800c800c800c800c80088008800c8008800c8008800c0c0c0c0c0c0c0c0c0c0c0c000000000c0c0c000c0c0c000c0c00000c0c00000c000c000c000c000c000c00000000000c0000000c0000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa00aaaaaaaaaaaaa0a0aaaaaaaaaaaa8888aaaaaaaaaaaa8800aaaaaaaaaaaa0000aaaaaaaaaaa0aaa0aaaaaaaaaa88aa88aaaaaaaaaa00aa00aaaaaaaaaa008800aaaaaaaaaa000000aaaaaaaaa8a8a8a8aaaaaaaaa8a0a8a0aaaaaaaaa0a0a0a0aaaaaaaaa0a00000aaaaaaaaa000a000aaaaaaaa88888888aaaaaaaa88888800aaaaaaaa88880000aaaaaaaa88008800aaaaaaaa88000000aaaaaaaa80808080aaaaaaaa80008000aaaaaaaa00000000aaaaaaa0aaaaaaa0aaaaaa88aaaaaa88aaaaaa00aaaaaa00aaaaaa00aaaa0000aaaaaa00aa00aa00aaaaaa0000000000aaaaa8a8aaaaa8a8aaaaa8a0aaaaa8a0aaaaa0a0aaaaa0a0aaaa8888aaaa8888aaaa8888aaaa0000aaaa888888888888aaaa888800000000aaaa8800aaaa8800aaaa8800aaaa0000aaaa880088008800aaaa880000000000aaaa0000aaaa0000aaaa000000000000aaa8aaa8aaa8aaa8aaa0aaa0aaa0aaa0aaa0aaa0aa00aa00aaa0aaa0a0a0a0a0aaa0aaa000000000aaa0aa00aaa0aa00aaa0a8a0aaa0a8a0aa88aa88aa88aa88aa88aa88aa00aa00aa88aa8888888888aa88aa8800000000aa88aa00aa88aa00aa888888aa888888aa80aa80aa80aa80aa00aa00aa00aa00aa00aa00aa000000aa00aa00a000a000aa00aa0088008800aa00aa0000000000aa008800aa008800aa00880088008800aa00880000000000aa000000aa000000a8a8a8a8a8a8a8a8a8a8a8a8a0a0a0a0a8a8a8a888888888a8a8a8a800000000a8a8a8a0a8a8a8a0a8a88888a8a88888a8a0a8a0a8a0a8a0a8a0a8a0a0a0a0a0a8a0a8a088008800a8a0a8a000000000a8a08800a8a08800a8a00000a8a00000a888a888a888a888a800a800a800a800a8008800a8008800a0a0a0a0a0a0a0a0a0a0a0a000000000a0a00000a0a00000a000a000a000a0008888888888888888888888888888000088888888880088008888888880808080888888880000000088888800888888008888880088008800888888000000000088880000888800008880888088808880888088008880880088008800880088008800880088000000880088008000800088008800000000008800000088000000808080808080808080008000800080001155115555555555000033ff555577ff
 
-def el (i : ℕ) : ℕ := (DW.getD (i / 64) []).getD (i % 64) 0
+def el (i : ℕ) : ℕ := Nat.mod (Nat.shiftRight DWN (Nat.mul 64 i)) 0x10000000000000000
 
 def decK (q : List ℕ) : List ℕ := List.rec (motive := fun _ => List ℕ) [] (fun t ws _ => t :: ws.map el) q
 
@@ -2918,179 +3025,179 @@ def Q11_0 : List (List ℕ) := [[2,19,104,184,274,395,476,577], [2,23,104,184,27
 
 def C11_0 : List (List ℕ) := Q11_0.map decK
 
-def M11_0 : List (List ℕ) := [[68, 32], [68, 36], [68, 8], [36, 12], [64, 32], [66, 34], [66], [34, 6], [34, 6], [18, 4], [10, 34], [66, 34], [66, 34], [66, 6], [34, 6], [66, 34], [66], [66, 34], [34, 6], [66, 6], [66, 6], [66, 18], [66, 6], [18, 6], [48, 1, 4], [34, 18], [34, 18], [34, 6], [34, 18], [34, 18]]
+def M11_0 : List (List ℕ) := [[0], [68, 36], [0], [36, 12], [0], [66, 34], [66], [0], [0], [0], [10, 34], [66, 34], [66, 34], [66, 6], [34, 6], [66, 34], [66], [66, 34], [34, 6], [66, 6], [66, 6], [66, 18], [66, 6], [18, 6], [0], [34, 18], [34, 18], [34, 6], [34, 18], [34, 18]]
 
 def Q11_1 : List (List ℕ) := [[2,104,184,274,395,476,577,616], [2,104,184,274,395,476,577,625], [2,104,184,274,395,476,577,629], [2,104,184,274,395,476,600], [2,104,184,274,476,572,577], [2,104,274,395,476,539,577]]
 
 def C11_1 : List (List ℕ) := Q11_1.map decK
 
-def M11_1 : List (List ℕ) := [[34, 18], [34, 18], [34, 18], [34, 18], [18, 32], [18, 32]]
+def M11_1 : List (List ℕ) := [[34, 18], [34, 18], [34, 18], [0], [0], [0]]
 
-def V11 : List (List ℕ) := C11_0 ++ (C11_1)
+def W11 : List (List ℕ × List (List ℕ)) := [(decK [2,104,184,274,395,476,577,609], C11_0), (decK [2,104,274,395,476,539,577], C11_1)]
 
 def Q10_0 : List (List ℕ) := [[2,3,19,104,184,274,395,476,577], [2,3,104,184,274,395,476,577], [2,8,19,104,184,274,395,476,577], [2,8,47,104,184,274,395,476,577], [2,8,104,135,184,274,395,476,577], [2,8,104,135,184,274,476,577], [2,8,104,135,274,395,476,577], [2,8,104,135,274,476,577], [2,8,104,184,274,395,476,577], [2,11,19,104,184,274,395,476,577], [2,11,104,184,274,395,476,577], [2,15,19,104,184,274,395,476,577], [2,15,81,104,184,274,395,476,577], [2,15,104,173,184,274,395,476,577], [2,15,104,184,274,395,476,577], [2,19,23,104,184,274,395,476,577], [2,19,47,104,184,274,395,476,577], [2,19,63,104,184,274,395,476,577], [2,19,81,104,184,274,395,476,577], [2,19,104,111,184,274,395,476,577], [2,19,104,111,274,395,476,577], [2,19,104,135,184,274,395,476,577], [2,19,104,135,184,274,476,577], [2,19,104,135,274,395,476,577], [2,19,104,135,274,476,577], [2,19,104,154,184,274,395,476,577], [2,19,104,173,184,274,395,476,577], [2,19,104,173,274,395,476,577], [2,19,104,184,249,274,395,476,577], [2,19,104,184,253,274,395,476,577]]
 
 def C10_0 : List (List ℕ) := Q10_0.map decK
 
-def M10_0 : List (List ℕ) := [[136, 64], [68, 36], [136, 40], [136, 40], [132, 36, 192], [68, 36], [68, 20], [36, 20], [68, 20], [129, 72], [68, 36], [136, 64], [136, 64], [144, 64], [20], [136, 64], [136, 40], [72, 1, 128], [136, 64], [132, 64, 144], [68, 40, 72], [132, 36, 144], [68, 8, 66], [68, 20, 72], [40, 36], [68, 36], [132, 66], [68, 34], [132, 66], [132, 36]]
+def M10_0 : List (List ℕ) := [[136, 64], [68, 36], [136, 40], [136, 40], [132, 36, 192], [68, 36, 72], [68, 20, 72], [0], [84], [129, 72], [68, 36], [136, 64], [136, 64], [144, 64], [84, 32], [136, 64], [136, 40], [72, 1, 128], [136, 64], [132, 64, 144], [68, 40, 72], [132, 36, 144], [68, 8, 66], [68, 20, 72], [42], [68, 36], [132, 66], [68, 34], [132, 66], [132, 36]]
 
 def Q10_1 : List (List ℕ) := [[2,19,104,184,257,274,395,476,577], [2,19,104,184,264,274,395,476,577], [2,19,104,184,274,288,395,476,577], [2,19,104,184,274,318,395,476,577], [2,19,104,184,274,352,395,476,577], [2,19,104,184,274,365,395,476,577], [2,19,104,184,274,384,395,476,577], [2,19,104,184,274,395,399,476,577], [2,19,104,184,274,395,422,476,577], [2,19,104,184,274,395,435,476,577], [2,19,104,184,274,395,454,476,577], [2,19,104,184,274,395,463,476,577], [2,19,104,184,274,395,476,485,577], [2,19,104,184,274,395,476,511,577], [2,19,104,184,274,395,476,539,577], [2,19,104,184,274,395,476,555,577], [2,19,104,184,274,395,476,572,577], [2,19,104,184,274,395,476,577,584], [2,19,104,184,274,395,476,577,600], [2,19,104,184,274,395,476,577,609], [2,19,104,184,274,395,476,577,616], [2,19,104,184,274,395,476,577,625], [2,19,104,184,274,395,476,577,629], [2,19,104,184,274,395,476,584], [2,19,104,184,274,395,476,600], [2,19,104,184,274,476,572,577], [2,19,104,249,274,395,476,577], [2,19,104,274,395,476,539,577], [2,20,47,104,184,274,395,476,577], [2,20,104,184,274,395,476,577]]
 
 def C10_1 : List (List ℕ) := Q10_1.map decK
 
-def M10_1 : List (List ℕ) := [[68, 1, 128], [132, 64], [132, 65], [132, 64], [132, 64], [68, 148], [132, 20], [132, 20], [132, 20], [132, 32], [132, 20], [148, 36], [36, 20], [32, 1, 68], [68, 32], [68, 36], [84], [68, 32], [68, 32], [68, 32], [68, 32], [68, 32], [68, 32], [64, 32], [65, 32], [36, 64], [68, 32, 5], [44], [136, 16], [68, 36]]
+def M10_1 : List (List ℕ) := [[68, 1, 128], [132, 64], [132, 65], [132, 64], [132, 64], [68, 148], [132, 20], [132, 20], [132, 20], [132, 32], [132, 20], [148, 36], [36, 20], [32, 1, 68, 8, 20], [68, 32], [68, 36], [84], [68, 32], [68, 32], [68, 32], [68, 32], [68, 32], [68, 32], [68, 32], [68, 34], [36, 64], [68, 32, 5], [44, 16], [136, 16], [68, 36]]
 
 def Q10_2 : List (List ℕ) := [[2,21,104,184,274,395,476,577], [2,22,81,104,184,274,395,476,577], [2,22,104,184,274,395,476,577], [2,23,47,104,184,274,395,476,577], [2,23,81,104,184,274,395,476,577], [2,23,104,135,184,274,476,577], [2,23,104,135,274,395,476,577], [2,23,104,135,274,476,577], [2,23,104,184,264,395,476,577], [2,23,104,184,274,318,395,476,577], [2,23,104,184,274,395,476,511,577], [2,23,104,184,274,395,476,577,600], [2,23,104,184,274,395,476,587], [2,23,104,184,274,395,476,600], [2,23,104,184,274,406,476,577], [2,23,104,184,274,476,572,577], [2,23,104,184,318,395,476,577], [2,23,104,210,274,395,476,577], [2,23,104,274,395,476,539,577], [2,23,184,274,318,395,476,577], [2,38,104,184,274,352,395,476,577], [2,38,104,184,274,395,476,577], [2,39,47,104,184,274,395,476,577], [2,39,104,184,274,395,476,577], [2,43,47,104,184,274,395,476,577], [2,43,81,104,184,274,395,476,577], [2,43,104,184,274,384,395,476,577], [2,43,104,184,274,395,476,577], [2,47,63,104,184,274,395,476,577], [2,47,81,104,184,274,395,476,577]]
 
 def C10_2 : List (List ℕ) := Q10_2.map decK
 
-def M10_2 : List (List ℕ) := [[68, 36], [136, 64], [68, 36], [136, 16], [136, 64], [68, 12, 65], [68, 12, 65], [36, 12], [68, 33, 36], [132, 80, 68], [96, 1, 8], [68, 36, 5], [68, 33, 36], [68, 32], [68, 36, 65], [36, 65, 68], [68, 36], [68, 36, 65], [36, 65, 68], [72, 48], [132, 66], [68, 34], [129, 24], [68, 36], [136, 16], [136, 64], [192, 8], [20], [24, 1, 128], [136, 16]]
+def M10_2 : List (List ℕ) := [[68, 36], [136, 64], [68, 36], [136, 16], [136, 64], [68, 12, 65], [68, 12, 65], [36, 12], [68, 33, 36], [132, 80, 68], [96, 1, 8], [68, 36, 5], [68, 33, 36], [68, 48], [68, 36, 65], [36, 65, 68], [68, 36], [68, 36, 65], [36, 65, 68], [72, 48], [132, 66], [68, 36, 66], [129, 24], [68, 36], [136, 16], [136, 64], [192, 8], [84, 32], [24, 1, 128], [136, 16]]
 
 def Q10_3 : List (List ℕ) := [[2,47,104,111,184,274,395,476,577], [2,47,104,135,184,274,395,476,577], [2,47,104,135,184,274,476,577], [2,47,104,135,274,395,476,577], [2,47,104,135,274,476,577], [2,47,104,154,184,274,395,476,577], [2,47,104,173,184,274,395,476,577], [2,47,104,184,233,274,395,476,577], [2,47,104,184,249,274,395,476,577], [2,47,104,184,253,274,395,476,577], [2,47,104,184,253,274,476,577], [2,47,104,184,257,274,395,476,577], [2,47,104,184,264,274,395,476,577], [2,47,104,184,274,301,395,476,577], [2,47,104,184,274,318,395,476,577], [2,47,104,184,274,352,395,476,577], [2,47,104,184,274,365,395,476,577], [2,47,104,184,274,384,395,476,577], [2,47,104,184,274,384,476,577], [2,47,104,184,274,395,422,476,577], [2,47,104,184,274,395,435,476,577], [2,47,104,184,274,395,454,476,577], [2,47,104,184,274,395,463,476,577], [2,47,104,184,274,395,476,493,577], [2,47,104,184,274,395,476,511,577], [2,47,104,184,274,395,476,539,577], [2,47,104,184,274,395,476,555,577], [2,47,104,184,274,395,476,572,577], [2,47,104,184,274,395,476,577,592], [2,47,104,184,274,395,476,577,600]]
 
 def C10_3 : List (List ℕ) := Q10_3.map decK
 
-def M10_3 : List (List ℕ) := [[132, 36], [132, 36, 192], [68, 36, 72], [68, 8, 66], [40, 36], [20, 164], [132, 36], [132, 36], [132, 36], [132, 8, 192], [68, 24, 80], [12, 1, 128], [132, 8], [132, 9], [132, 8], [132, 20], [12, 20], [132, 10], [68, 10], [132, 10], [132, 8], [132, 8], [148, 12], [12, 20], [8, 1, 68], [84], [68, 12], [68, 8], [68, 8], [68, 8]]
+def M10_3 : List (List ℕ) := [[132, 36], [132, 36, 192], [68, 36, 72], [68, 8, 66], [42], [20, 164], [132, 36], [132, 36], [132, 36], [132, 8, 192], [68, 24, 80], [12, 1, 128], [132, 8], [132, 9], [132, 8], [132, 20], [12, 20], [132, 10], [68, 10], [132, 10], [132, 8], [132, 8], [148, 12], [12, 20], [8, 1, 68, 32, 20], [84], [68, 12], [68, 8], [68, 8], [68, 8]]
 
 def Q10_4 : List (List ℕ) := [[2,47,104,184,274,395,476,577,609], [2,47,104,184,274,395,476,577,616], [2,47,104,184,274,395,476,577,625], [2,47,104,184,274,395,476,577,629], [2,47,104,184,274,395,476,592], [2,47,104,184,274,395,476,600], [2,47,104,184,274,422,476,577], [2,47,104,184,274,476,572,577], [2,47,104,274,395,476,539,577], [2,54,104,184,274,395,435,476,577], [2,54,104,184,274,395,476,577], [2,60,104,184,274,395,454,476,577], [2,60,104,184,274,395,476,577], [2,62,81,104,184,274,395,476,577], [2,62,104,184,274,395,476,577], [2,63,81,104,184,274,395,476,577], [2,63,104,135,184,274,395,476,577], [2,63,104,135,184,274,476,577], [2,63,104,135,274,395,476,577], [2,63,104,135,274,476,577], [2,63,104,154,184,274,395,577], [2,63,104,184,257,274,395,577], [2,63,104,184,274,318,395,476,577], [2,63,104,184,274,365,395,577], [2,63,104,184,274,395,463,577], [2,63,104,184,274,395,476,511,577], [2,63,104,184,274,395,476,577,600], [2,63,104,184,274,395,476,595], [2,63,104,184,274,395,476,600], [2,63,104,184,274,395,511,577]]
 
 def C10_4 : List (List ℕ) := Q10_4.map decK
 
-def M10_4 : List (List ℕ) := [[68, 8], [68, 8], [68, 8], [68, 8], [64, 8], [65, 8], [68, 8, 5], [52], [36, 64], [132, 32], [68, 32], [132, 10], [68, 10], [129, 72], [68, 32], [65, 24], [132, 12, 68], [12, 5, 9], [12, 5, 9], [12], [68, 5, 17], [68, 5, 9], [68, 5, 132], [12, 5, 65], [36, 5, 9], [33, 12, 36], [36, 9, 5], [36, 5, 9], [33, 68, 8], [36, 5, 9]]
+def M10_4 : List (List ℕ) := [[68, 8], [68, 8], [68, 8], [68, 8], [68, 8], [68, 10], [68, 8, 5], [52, 8], [36, 64], [132, 32], [68, 32], [132, 10], [68, 12, 66], [129, 72], [68, 32], [65, 24], [132, 12, 68], [12, 5, 9, 68], [12, 5, 9, 68], [12], [68, 5, 17], [68, 5, 9], [68, 5, 132, 40], [12, 5, 65], [36, 5, 9], [33, 12, 36], [36, 9, 5], [36, 5, 9, 68], [36, 12], [36, 5, 9, 12]]
 
 def Q10_5 : List (List ℕ) := [[2,63,104,184,274,417,476,577], [2,63,104,184,274,476,572,577], [2,63,104,184,312,395,476,577], [2,63,104,242,274,395,476,577], [2,63,104,274,395,476,539,577], [2,63,184,274,395,476,511,577], [2,71,104,184,274,395,476,539,577], [2,71,104,184,274,395,476,577], [2,71,104,274,395,476,539,577], [2,72,104,184,274,395,476,577], [2,78,104,184,274,395,476,572,577], [2,78,104,184,274,395,476,577], [2,78,104,184,274,476,572,577], [2,81,104,111,184,274,395,476,577], [2,81,104,135,184,274,395,476,577], [2,81,104,135,184,274,476,577], [2,81,104,135,274,395,476,577], [2,81,104,135,274,476,577], [2,81,104,154,184,274,395,476,577], [2,81,104,173,184,274,395,476,577], [2,81,104,184,248,274,395,476,577], [2,81,104,184,249,274,395,476,577], [2,81,104,184,253,274,395,476,577], [2,81,104,184,257,274,395,476,577], [2,81,104,184,264,274,395,476,577], [2,81,104,184,274,317,395,476,577], [2,81,104,184,274,318,395,476,577], [2,81,104,184,274,352,395,476,577], [2,81,104,184,274,365,395,476,577], [2,81,104,184,274,384,395,476,577]]
 
 def C10_5 : List (List ℕ) := Q10_5.map decK
 
-def M10_5 : List (List ℕ) := [[36, 5, 9], [68, 9, 5], [36, 5, 9], [12, 5, 33], [68, 17, 5], [80, 65, 32], [68, 34], [68, 34], [36, 18], [36, 5, 9], [68, 10], [68, 10], [36, 10], [132, 64], [132, 8, 64], [68, 136], [68, 136], [32, 8], [20, 1], [132, 320], [132, 64], [128, 64], [132, 8], [65, 164], [132, 64, 384], [132, 64], [128, 64], [132, 64], [68, 1], [132, 264]]
+def M10_5 : List (List ℕ) := [[36, 5, 9], [68, 9, 5, 12], [36, 5, 9, 68], [12, 5, 33], [68, 17, 5, 20], [80, 65, 32], [68, 34], [68, 36, 66], [36, 20, 34], [36, 5, 9, 68], [68, 10], [68, 12, 66], [36, 12, 34], [132, 64], [132, 8, 64, 36], [68, 136], [68, 136], [0], [20, 1], [132, 320], [132, 64], [128, 64], [132, 8], [65, 164], [132, 64, 384], [132, 64], [128, 64], [132, 64], [68, 1], [132, 264]]
 
 def Q10_6 : List (List ℕ) := [[2,81,104,184,274,395,421,476,577], [2,81,104,184,274,395,422,476,577], [2,81,104,184,274,395,435,476,577], [2,81,104,184,274,395,454,476,577], [2,81,104,184,274,395,463,476,577], [2,81,104,184,274,395,476,506,577], [2,81,104,184,274,395,476,511,577], [2,81,104,184,274,395,476,539,577], [2,81,104,184,274,395,476,555,577], [2,81,104,184,274,395,476,572,577], [2,81,104,184,274,395,476,577,600], [2,81,104,184,274,395,476,577,609], [2,81,104,184,274,395,476,577,616], [2,81,104,184,274,395,476,577,625], [2,81,104,184,274,395,476,577,629], [2,81,104,184,274,395,476,600], [2,81,104,184,274,476,572,577], [2,81,104,274,395,476,539,577], [2,81,184,274,395,476,577,600], [2,88,104,184,274,395,476,577], [2,88,104,184,274,395,476,577,609], [2,91,104,184,274,395,476,577], [2,91,104,184,274,395,476,577,616], [2,96,104,184,274,395,476,577], [2,96,104,184,274,395,476,577,625], [2,99,104,184,274,395,476,577], [2,99,104,184,274,395,476,577,629], [2,104,107,135,184,274,476,577], [2,104,107,135,274,395,476,577], [2,104,107,135,274,476,577]]
 
 def C10_6 : List (List ℕ) := Q10_6.map decK
 
-def M10_6 : List (List ℕ) := [[132, 8], [128, 8], [132, 32], [132, 8], [36, 1, 128], [36, 1, 8], [32, 8, 1], [84, 1], [68, 36], [84, 1], [65, 32], [64, 32], [64, 32], [64, 32], [68, 32], [68, 36], [36, 192], [36, 192], [96, 80], [68, 32], [68, 34], [68, 32], [66, 36], [68, 32], [68, 34], [96, 68], [96, 68, 66], [66, 10], [66, 10], [34, 10]]
+def M10_6 : List (List ℕ) := [[132, 8], [128, 8], [132, 32], [132, 8], [36, 1, 128, 276], [36, 1, 8], [32, 8, 1], [84, 1], [68, 36], [84, 1], [65, 32], [64, 32], [64, 32], [64, 32], [68, 32], [68, 36], [36, 192], [36, 192], [96, 80], [68, 34], [68, 34], [68, 34, 66], [66, 36], [68, 34], [68, 34], [96, 68, 66, 36], [96, 68, 66], [66, 10], [66, 10], [34]]
 
 def Q10_7 : List (List ℕ) := [[2,104,107,184,274,395,476,577], [2,104,108,184,274,395,476,577], [2,104,110,184,274,395,476,577], [2,104,111,135,184,274,476,577], [2,104,111,135,274,395,476,577], [2,104,111,135,274,476,577], [2,104,111,184,274,395,476,511,577], [2,104,111,184,274,395,476,600], [2,104,111,184,274,476,572,577], [2,104,111,274,352,395,476,577], [2,104,111,274,395,476,539,577], [2,104,120,184,274,395,476,577], [2,104,120,274,318,395,476,577], [2,104,120,274,395,476,577], [2,104,122,135,184,274,395,476,577], [2,104,122,135,184,274,476,577], [2,104,122,135,274,395,476,577], [2,104,122,135,274,476,577], [2,104,122,184,274,395,476,577], [2,104,129,135,184,274,476,577], [2,104,129,135,274,395,476,577], [2,104,129,135,274,476,577], [2,104,129,184,274,395,476,577], [2,104,135,154,184,274,395,476,577], [2,104,135,154,184,274,476,577], [2,104,135,154,274,395,476,577], [2,104,135,154,274,476,577], [2,104,135,173,184,274,476,577], [2,104,135,173,274,395,476,577], [2,104,135,173,274,476,577]]
 
 def C10_7 : List (List ℕ) := Q10_7.map decK
 
-def M10_7 : List (List ℕ) := [[66, 34], [10, 3, 32], [66, 34], [66, 10], [66, 10], [34, 10], [34, 1, 8], [66, 34], [34, 66], [66, 34], [34, 16], [66, 34, 6], [66, 40, 3], [34, 16], [34, 66, 10], [10, 3, 34], [10, 3, 18], [10, 3, 18], [34, 3, 8], [66, 10], [66, 10], [34, 10], [66, 34], [34, 130, 18], [6, 19, 66], [6, 3, 66], [6], [66, 6], [66, 6], [34, 6]]
+def M10_7 : List (List ℕ) := [[66, 34], [10, 3, 32], [66, 34], [66, 10], [66, 10], [34, 10], [34, 1, 8, 66, 18], [66, 34], [34, 66], [66, 34], [34, 16], [66, 34, 6], [66, 40, 3, 6], [34, 6], [34, 66, 10], [10, 3, 34], [10, 3, 18], [10], [34, 3, 8], [66, 10], [66, 10], [34], [66, 34], [34, 130, 18, 6], [6, 19, 66, 34, 10], [6, 3, 66, 18], [6], [66, 6], [66, 6], [34, 6]]
 
 def Q10_8 : List (List ℕ) := [[2,104,135,184,230,274,476,577], [2,104,135,184,249,274,476,577], [2,104,135,184,253,274,476,577], [2,104,135,184,257,274,395,476,577], [2,104,135,184,257,274,476,577], [2,104,135,184,264,274,476,577], [2,104,135,184,274,318,476,577], [2,104,135,184,274,338,476,577], [2,104,135,184,274,352,476,577], [2,104,135,184,274,365,395,476,577], [2,104,135,184,274,365,476,577], [2,104,135,184,274,384,476,577], [2,104,135,184,274,395,463,476,577], [2,104,135,184,274,395,476,511,577], [2,104,135,184,274,395,476,600], [2,104,135,184,274,422,476,577], [2,104,135,184,274,435,476,577], [2,104,135,184,274,454,476,577], [2,104,135,184,274,463,476,577], [2,104,135,184,274,476,511,577], [2,104,135,184,274,476,525,577], [2,104,135,184,274,476,539,577], [2,104,135,184,274,476,555,577], [2,104,135,184,274,476,572,577], [2,104,135,184,274,476,577,600], [2,104,135,184,274,476,577,606], [2,104,135,184,274,476,577,609], [2,104,135,184,274,476,577,616], [2,104,135,184,274,476,577,625], [2,104,135,184,274,476,577,629]]
 
 def C10_8 : List (List ℕ) := Q10_8.map decK
 
-def M10_8 : List (List ℕ) := [[66, 69, 3], [6, 66], [66, 6], [6, 130, 66], [6, 3, 66], [66, 6], [66, 36, 3], [66, 3, 6], [6, 66], [18, 130, 66], [6, 3, 66], [66, 6], [130, 18, 6], [66, 4, 18], [66, 6, 3], [66, 6, 3], [6, 66], [66, 6, 3], [6, 3, 66], [6, 34, 68], [34, 3], [6, 34], [34, 6], [50, 6], [6, 34, 33], [34, 6], [6, 34], [34, 6], [34, 6], [34, 6]]
+def M10_8 : List (List ℕ) := [[66, 69, 3, 6], [6, 66], [66, 6], [6, 130, 66], [6, 3, 66], [66, 6], [66, 36, 3, 6], [66, 3, 6], [6, 66], [18, 130, 66, 6], [6, 3, 66, 18], [66, 6], [130, 18, 6, 34], [66, 4, 18, 32], [66, 6, 3, 34], [66, 6, 3], [6, 66], [66, 6, 3], [6, 3, 66, 18], [6, 34, 68], [34, 3], [6, 34], [34, 6], [50, 6], [6, 34, 33], [34, 6], [6, 34], [34, 6], [34, 6], [34, 6]]
 
 def Q10_9 : List (List ℕ) := [[2,104,135,184,274,476,600], [2,104,135,230,274,395,476,577], [2,104,135,230,274,476,577], [2,104,135,249,274,395,476,577], [2,104,135,249,274,476,577], [2,104,135,253,274,395,476,577], [2,104,135,253,274,476,577], [2,104,135,257,274,395,476,577], [2,104,135,257,274,476,577], [2,104,135,264,274,395,476,577], [2,104,135,264,274,476,577], [2,104,135,274,318,395,476,577], [2,104,135,274,318,476,577], [2,104,135,274,338,395,476,577], [2,104,135,274,338,476,577], [2,104,135,274,352,395,476,577], [2,104,135,274,352,476,577], [2,104,135,274,365,395,476,577], [2,104,135,274,365,476,577], [2,104,135,274,384,395,476,577], [2,104,135,274,384,476,577], [2,104,135,274,395,422,476,577], [2,104,135,274,395,435,476,577], [2,104,135,274,395,454,476,577], [2,104,135,274,395,463,476,577], [2,104,135,274,395,476,511,577], [2,104,135,274,395,476,525,577], [2,104,135,274,395,476,539,577], [2,104,135,274,395,476,555,577], [2,104,135,274,395,476,572,577]]
 
 def C10_9 : List (List ℕ) := Q10_9.map decK
 
-def M10_9 : List (List ℕ) := [[34, 6], [66, 69, 3], [34, 33, 3], [66, 6, 3], [6, 34], [66, 6], [34, 6], [6, 3, 66], [6], [66, 6], [34, 6], [66, 20, 3], [34], [66, 3, 6], [34, 3, 6], [66, 6, 3], [6, 34], [6, 35, 66], [6], [66, 6], [34, 6], [6, 66], [6, 66], [6, 66], [6, 3, 66], [6, 34, 68], [34, 3], [42, 6], [34, 6], [6, 34]]
+def M10_9 : List (List ℕ) := [[34, 6], [66, 69, 3, 6], [34], [66, 6, 3], [34, 6], [66, 6], [34, 6], [6, 3, 66], [6], [66, 6], [34, 6], [66, 20, 3, 6], [34], [66, 3, 6], [34], [66, 6, 3], [34, 6], [6, 35, 66, 18, 10], [6], [66, 6], [34, 6], [6, 66], [6, 66], [6, 66], [6, 3, 66, 10], [6, 34, 68], [34, 3], [42, 6], [34, 6], [6, 34]]
 
 def Q10_10 : List (List ℕ) := [[2,104,135,274,395,476,577,600], [2,104,135,274,395,476,577,606], [2,104,135,274,395,476,577,609], [2,104,135,274,395,476,577,616], [2,104,135,274,395,476,577,625], [2,104,135,274,395,476,577,629], [2,104,135,274,395,476,600], [2,104,135,274,422,476,577], [2,104,135,274,435,476,577], [2,104,135,274,454,476,577], [2,104,135,274,463,476,577], [2,104,135,274,476,511,577], [2,104,135,274,476,525,577], [2,104,135,274,476,539,577], [2,104,135,274,476,555,577], [2,104,135,274,476,572,577], [2,104,135,274,476,577,600], [2,104,135,274,476,577,606], [2,104,135,274,476,577,609], [2,104,135,274,476,577,616], [2,104,135,274,476,577,625], [2,104,135,274,476,577,629], [2,104,135,274,476,600], [2,104,145,184,274,395,476,577], [2,104,145,274,395,422,476,577], [2,104,145,274,395,476,577], [2,104,150,184,274,395,476,577], [2,104,150,274,395,454,476,577], [2,104,150,274,395,476,577], [2,104,153,184,274,395,476,577]]
 
 def C10_10 : List (List ℕ) := Q10_10.map decK
 
-def M10_10 : List (List ℕ) := [[6, 34, 33], [34, 6], [34, 6], [34, 6], [6, 34], [34, 6], [34, 6], [6, 34], [34, 6], [6, 34], [6], [20, 1, 10], [18, 3], [18, 4], [18, 6], [18, 4], [18, 6], [18, 6], [18, 6], [18, 6], [18, 6], [18, 6], [18, 6], [66, 34, 6], [66, 6], [34, 4], [66, 34, 6], [66, 6], [34, 4], [10, 3, 32]]
+def M10_10 : List (List ℕ) := [[6, 34, 33], [34, 6], [34, 6], [34, 6], [6, 34], [34, 6], [34, 6], [34, 6], [34, 6], [34, 6], [6], [0], [18], [18, 6], [18, 6], [18, 6], [18, 6], [18, 6], [18, 6], [18, 6], [18, 6], [18, 6], [0], [66, 34, 6], [66, 6], [34, 6], [66, 34, 6], [66, 6], [34, 6], [10, 3, 32]]
 
 def Q10_11 : List (List ℕ) := [[2,104,154,184,239,274,395,476,577], [2,104,154,184,257,274,395,577], [2,104,154,184,274,318,395,476,577], [2,104,154,184,274,395,476,511,577], [2,104,154,184,274,395,476,600], [2,104,154,184,274,395,539,577], [2,104,154,184,274,431,476,577], [2,104,154,184,274,476,572,577], [2,104,154,274,395,476,539,577], [2,104,159,184,274,395,476,511,577], [2,104,159,184,274,395,476,577], [2,104,160,184,274,395,476,577], [2,104,169,184,274,395,476,577], [2,104,169,184,274,476,572,577], [2,104,169,184,274,476,577], [2,104,169,274,395,476,572,577], [2,104,169,274,395,476,577], [2,104,169,274,476,572,577], [2,104,169,274,476,577], [2,104,173,184,274,395,476,511,577], [2,104,173,184,274,395,476,600], [2,104,173,184,274,395,476,616], [2,104,173,184,274,476,572,577], [2,104,173,274,352,395,476,577], [2,104,173,274,395,476,539,577], [2,104,173,274,395,476,577,609], [2,104,175,184,274,395,476,577], [2,104,175,184,274,395,476,600], [2,104,175,274,395,476,577], [2,104,175,274,395,476,577,600]]
 
 def C10_11 : List (List ℕ) := Q10_11.map decK
 
-def M10_11 : List (List ℕ) := [[136, 80, 1], [10, 3, 64], [66, 130, 3], [10, 1, 32], [10, 3, 32], [6, 32], [34, 3, 8], [66, 3, 8], [34, 64], [32, 1, 18], [18, 32], [66, 34], [82, 34, 6], [34, 66, 6], [34, 6], [34, 6], [42, 4], [18, 4], [18, 4], [34, 1, 18], [66, 34], [66, 32], [34, 66], [66, 34], [42, 16], [34, 16], [66, 34], [66, 34], [34, 16], [34, 18, 33]]
+def M10_11 : List (List ℕ) := [[136, 80, 1, 66], [10, 3, 64], [66, 130, 3], [10, 1, 32], [10, 3, 32], [6, 32], [34, 3, 8], [66, 3, 8], [34, 64], [32, 1, 18, 8, 66], [34, 82], [66, 34], [82, 34, 6], [34, 66, 6], [34, 6], [34, 6], [34, 6], [18, 6], [0], [34, 1, 18], [66, 34], [66, 32], [34, 66], [66, 34], [42, 16], [34, 16], [66, 34], [66, 34], [34, 6], [34, 18, 33]]
 
 def Q10_12 : List (List ℕ) := [[2,104,175,274,395,476,600], [2,104,176,184,274,395,476,577], [2,104,178,184,274,395,476,577], [2,104,178,274,395,476,577], [2,104,178,274,395,476,577,625], [2,104,181,184,274,395,476,577], [2,104,184,186,274,395,476,577], [2,104,184,193,274,395,476,577], [2,104,184,210,274,395,476,577], [2,104,184,217,249,274,476,577], [2,104,184,217,274,395,476,577], [2,104,184,217,274,476,577], [2,104,184,230,274,395,476,577], [2,104,184,233,274,395,476,577], [2,104,184,235,249,274,395,577], [2,104,184,235,274,395,476,577], [2,104,184,235,274,395,577], [2,104,184,239,274,395,476,577], [2,104,184,242,274,395,476,577], [2,104,184,246,274,395,476,577], [2,104,184,247,274,395,476,577], [2,104,184,248,274,395,476,577], [2,104,184,249,274,395,476,511,577], [2,104,184,249,274,395,476,600], [2,104,184,249,274,476,572,577], [2,104,184,250,274,395,476,577], [2,104,184,252,274,395,476,577], [2,104,184,253,274,395,476,511,577], [2,104,184,253,274,395,476,600], [2,104,184,253,274,454,476,577]]
 
 def C10_12 : List (List ℕ) := Q10_12.map decK
 
-def M10_12 : List (List ℕ) := [[34, 18], [66, 34], [66, 34], [34, 16], [34, 18], [66, 34], [66, 34], [66, 48, 65], [66, 34], [66, 10], [66, 34, 10], [34, 8], [66, 65, 3], [66, 34], [10, 64], [34, 6, 3], [10, 32], [34, 1, 4], [66, 34], [66, 34], [66, 33, 34], [66, 34], [34, 1, 18], [66, 34, 65], [34, 66], [34, 3, 4], [66, 6], [6, 1, 32], [66, 6], [66, 6]]
+def M10_12 : List (List ℕ) := [[34, 18], [66, 34], [66, 34], [34, 18], [34, 18], [66, 34], [66, 34], [66, 48, 65, 3, 34], [66, 34], [66, 10], [66, 34, 10], [34, 10], [66, 65, 3, 34], [66, 34], [10, 64], [34, 6, 3], [10, 34], [34, 12, 66], [66, 34], [66, 34], [66, 33, 34], [66, 34], [34, 1, 18], [66, 34, 65], [34, 66], [34, 3, 4], [66, 6], [6, 1, 32, 66, 18], [66, 6], [66, 6]]
 
 def Q10_13 : List (List ℕ) := [[2,104,184,253,274,476,572,577], [2,104,184,254,274,395,476,577], [2,104,184,255,274,395,476,577], [2,104,184,256,274,395,476,577], [2,104,184,257,274,308,395,476,577], [2,104,184,257,274,318,395,476,577], [2,104,184,257,274,365,395,577], [2,104,184,257,274,395,476,511,577], [2,104,184,257,274,395,476,600], [2,104,184,257,274,395,476,614], [2,104,184,257,274,395,555,577], [2,104,184,257,274,449,476,577], [2,104,184,257,274,476,572,577], [2,104,184,257,395,476,555,577], [2,104,184,259,274,395,476,511,577], [2,104,184,259,274,395,476,577], [2,104,184,261,274,395,476,577], [2,104,184,263,274,395,476,577], [2,104,184,263,274,476,572,577], [2,104,184,264,274,395,476,511,577], [2,104,184,264,274,395,476,600], [2,104,184,264,274,395,476,616], [2,104,184,264,274,476,572,577], [2,104,184,264,395,476,555,577], [2,104,184,264,395,476,577,616], [2,104,184,265,274,395,476,577], [2,104,184,265,274,395,476,600], [2,104,184,265,395,476,577], [2,104,184,265,395,476,577,600], [2,104,184,265,395,476,600]]
 
 def C10_13 : List (List ℕ) := Q10_13.map decK
 
-def M10_13 : List (List ℕ) := [[34, 4], [66, 6], [66, 34], [34, 3, 6], [65, 36, 66], [66, 130, 3], [66, 3, 4], [33, 4], [34, 3, 6], [34, 3, 6], [10, 34], [34, 3, 4], [66, 3, 4], [18, 3, 4], [34, 1, 4], [34, 3, 6], [66, 34], [66, 6], [34, 6], [34, 4, 1], [66, 34], [66, 32], [34, 66], [34, 18], [34, 16], [66, 34], [66, 34], [34, 16], [34, 18, 33], [34, 18]]
+def M10_13 : List (List ℕ) := [[34, 4], [66, 6], [66, 34], [34, 3, 6], [65, 36, 66], [66, 130, 3], [66, 3, 4], [33, 4], [34, 3, 6], [34, 3, 6], [10, 34], [34, 3, 4], [66, 3, 4], [18, 3, 4], [34, 1, 4], [34, 3, 6], [66, 34], [66, 6], [34, 6], [34, 4, 1, 66], [66, 34], [66, 32], [34, 66], [34, 18], [34, 16], [66, 34], [66, 34], [34, 18], [34, 18, 33], [34, 18]]
 
 def Q10_14 : List (List ℕ) := [[2,104,184,267,274,395,476,577], [2,104,184,270,274,395,476,577], [2,104,184,272,274,395,476,577], [2,104,184,274,288,395,476,577], [2,104,184,274,292,318,476,577], [2,104,184,274,292,395,476,577], [2,104,184,274,292,476,577], [2,104,184,274,295,395,476,577], [2,104,184,274,301,395,476,577], [2,104,184,274,303,318,395,476,577], [2,104,184,274,303,318,395,577], [2,104,184,274,303,395,476,577], [2,104,184,274,303,395,577], [2,104,184,274,308,395,476,577], [2,104,184,274,312,395,476,577], [2,104,184,274,315,395,476,577], [2,104,184,274,316,395,476,577], [2,104,184,274,317,395,476,577], [2,104,184,274,318,365,395,476,577], [2,104,184,274,318,395,463,476,577], [2,104,184,274,318,395,476,511,577], [2,104,184,274,318,395,476,600], [2,104,184,274,318,476,572,577], [2,104,184,274,323,352,476,577], [2,104,184,274,323,395,476,577], [2,104,184,274,323,476,577], [2,104,184,274,326,395,476,577], [2,104,184,274,338,395,476,577], [2,104,184,274,339,352,395,577], [2,104,184,274,339,395,476,577]]
 
 def C10_14 : List (List ℕ) := Q10_14.map decK
 
-def M10_14 : List (List ℕ) := [[66, 34], [66, 34], [66, 34], [66, 34, 3], [66, 24, 3], [66, 6, 18], [34, 16], [66, 20, 65], [66, 6, 3], [66, 130, 18], [18, 96], [34, 6, 3], [18, 32], [33, 6, 48], [66, 34], [66, 34], [66, 48, 65], [66, 34], [66, 130, 3], [34, 130, 3], [34, 20, 1], [66, 40, 3], [34, 80, 33], [66, 18], [66, 34, 18], [34, 16], [66, 34], [66, 3, 34], [18, 64], [34, 6, 3]]
+def M10_14 : List (List ℕ) := [[66, 34], [66, 34], [66, 34], [66, 34, 3], [66, 24, 3, 18], [66, 6, 18], [34, 18], [66, 20, 65, 3, 34], [66, 6, 3], [66, 130, 18, 3], [18, 96], [34, 6, 3], [18, 34], [34, 20, 66], [66, 34], [66, 34], [66, 48, 65, 3, 34], [66, 34], [66, 130, 3], [34, 130, 3], [34, 20, 1, 66], [66, 40, 3, 34], [34, 80, 33, 3, 66], [66, 18], [66, 34, 18], [34, 18], [66, 34], [66, 3, 34], [18, 64], [34, 6, 3]]
 
 def Q10_15 : List (List ℕ) := [[2,104,184,274,339,395,577], [2,104,184,274,344,395,476,577], [2,104,184,274,346,395,476,577], [2,104,184,274,349,395,476,577], [2,104,184,274,350,395,476,577], [2,104,184,274,351,395,476,577], [2,104,184,274,352,395,476,511,577], [2,104,184,274,352,395,476,600], [2,104,184,274,352,476,572,577], [2,104,184,274,363,395,476,577], [2,104,184,274,364,395,476,577], [2,104,184,274,365,395,412,476,577], [2,104,184,274,365,395,476,511,577], [2,104,184,274,365,395,476,600], [2,104,184,274,365,395,572,577], [2,104,184,274,365,476,572,577], [2,104,184,274,370,395,476,511,577], [2,104,184,274,370,395,476,577], [2,104,184,274,378,395,476,577], [2,104,184,274,378,476,539,577], [2,104,184,274,378,476,577], [2,104,184,274,381,395,476,577], [2,104,184,274,384,395,476,511,577], [2,104,184,274,384,395,476,600], [2,104,184,274,384,395,476,616], [2,104,184,274,384,454,476,577], [2,104,184,274,384,476,572,577], [2,104,184,274,384,476,577,625], [2,104,184,274,386,395,476,577], [2,104,184,274,386,395,476,600]]
 
 def C10_15 : List (List ℕ) := Q10_15.map decK
 
-def M10_15 : List (List ℕ) := [[18, 32], [66, 34], [66, 34], [66, 34], [66, 34], [66, 34], [34, 1, 10], [66, 34, 65], [34, 66], [66, 34], [34, 3, 4], [160, 68, 1], [34, 1, 4], [34, 3, 4], [18, 32], [34, 64], [4, 1, 10], [10, 4], [74, 34, 18], [34, 18], [42, 16], [66, 6], [6, 1, 10], [66, 6], [66, 4], [66, 6], [42, 4], [34, 16], [66, 6], [66, 6]]
+def M10_15 : List (List ℕ) := [[18, 34], [66, 34], [66, 34], [66, 34], [66, 34], [66, 34], [34, 1, 10], [66, 34, 65], [34, 66], [66, 34], [34, 3, 4], [160, 68, 1, 34], [34, 1, 4], [34, 3, 4], [18, 32], [34, 64], [4, 1, 10, 32, 66], [6, 74], [74, 34, 18], [34, 18], [34, 18], [66, 6], [6, 1, 10], [66, 6], [66, 4], [66, 6], [42, 4], [34, 16], [66, 6], [66, 6]]
 
 def Q10_16 : List (List ℕ) := [[2,104,184,274,386,476,577], [2,104,184,274,386,476,577,600], [2,104,184,274,386,476,600], [2,104,184,274,387,395,476,577], [2,104,184,274,387,476,577], [2,104,184,274,387,476,577,609], [2,104,184,274,389,395,476,577], [2,104,184,274,392,395,476,577], [2,104,184,274,395,399,476,577], [2,104,184,274,395,406,476,577], [2,104,184,274,395,408,422,577], [2,104,184,274,395,408,476,577], [2,104,184,274,395,408,577], [2,104,184,274,395,412,476,577], [2,104,184,274,395,417,476,577], [2,104,184,274,395,419,476,577], [2,104,184,274,395,420,476,577], [2,104,184,274,395,421,476,577], [2,104,184,274,395,422,476,511,577], [2,104,184,274,395,422,476,600], [2,104,184,274,395,424,476,577], [2,104,184,274,395,425,476,577], [2,104,184,274,395,429,476,577], [2,104,184,274,395,431,476,577], [2,104,184,274,395,432,476,577], [2,104,184,274,395,433,476,577], [2,104,184,274,395,434,476,577], [2,104,184,274,395,435,476,511,577], [2,104,184,274,395,435,476,600], [2,104,184,274,395,440,476,577]]
 
 def C10_16 : List (List ℕ) := Q10_16.map decK
 
-def M10_16 : List (List ℕ) := [[34, 16], [34, 18, 33], [34, 18], [66, 6], [34, 16], [34, 18], [66, 6], [66, 6], [66, 6], [66, 6], [34, 4], [18, 6, 3], [34, 16], [18, 1, 4], [66, 6], [66, 6], [66, 5, 6], [66, 6], [6, 1, 10], [66, 6, 65], [66, 6], [18, 6, 3], [74, 18], [74, 6], [66, 18], [66, 18], [66, 18], [18, 1, 4], [66, 18], [66, 18]]
+def M10_16 : List (List ℕ) := [[34, 18], [34, 18, 33], [34, 18], [66, 6], [34, 18], [34, 18], [66, 6], [66, 6], [66, 6], [66, 6], [34, 4], [18, 6, 3], [34, 18], [6, 48, 66], [66, 6], [66, 6], [66, 5, 6], [66, 6], [6, 1, 10], [66, 6, 65], [66, 6], [18, 6, 3], [74, 18], [74, 6], [66, 18], [66, 18], [66, 18], [18, 1, 4], [66, 18], [66, 18]]
 
 def Q10_17 : List (List ℕ) := [[2,104,184,274,395,441,454,577], [2,104,184,274,395,441,476,577], [2,104,184,274,395,441,577], [2,104,184,274,395,446,476,577], [2,104,184,274,395,449,476,577], [2,104,184,274,395,451,476,577], [2,104,184,274,395,452,476,577], [2,104,184,274,395,453,476,577], [2,104,184,274,395,454,476,511,577], [2,104,184,274,395,454,476,600], [2,104,184,274,395,458,476,577], [2,104,184,274,395,462,476,577], [2,104,184,274,395,463,476,497,577], [2,104,184,274,395,463,476,511,577], [2,104,184,274,395,463,476,600], [2,104,184,274,395,463,476,629], [2,104,184,274,395,463,577,629], [2,104,184,274,395,464,476,577], [2,104,184,274,395,464,476,600], [2,104,184,274,395,464,577], [2,104,184,274,395,464,577,600], [2,104,184,274,395,464,600], [2,104,184,274,395,466,476,577], [2,104,184,274,395,469,476,577], [2,104,184,274,395,473,476,577], [2,104,184,274,395,476,485,577], [2,104,184,274,395,476,486,577], [2,104,184,274,395,476,493,577], [2,104,184,274,395,476,496,511,577], [2,104,184,274,395,476,496,577]]
 
 def C10_17 : List (List ℕ) := Q10_17.map decK
 
-def M10_17 : List (List ℕ) := [[34, 4], [18, 6, 3], [34, 16], [66, 18], [66, 6], [66, 18], [66, 18], [66, 6], [6, 1, 10], [66, 6, 65], [66, 18], [66, 18], [18, 132, 1], [18, 1, 4], [18, 3, 6], [66, 16], [66, 32], [18, 6, 3], [18, 6, 3], [34, 16], [34, 17, 18], [34, 16], [18, 3, 6], [18, 3, 6], [6, 3, 18], [18, 10], [18, 3, 6], [10, 6], [18, 4, 1], [10, 16]]
+def M10_17 : List (List ℕ) := [[34, 4], [18, 6, 3], [34, 18], [66, 18], [66, 6], [66, 18], [66, 18], [66, 6], [6, 1, 10], [66, 6, 65], [66, 18], [66, 18], [18, 132, 1], [18, 1, 4], [18, 3, 6], [66, 16], [66, 32], [18, 6, 3], [18, 6, 3], [34, 18], [34, 17, 18], [34, 18], [18, 3, 6], [18, 3, 6], [6, 3, 18], [18, 10, 34], [18, 3, 6], [6, 10, 34], [18, 4, 1], [18, 42]]
 
 def Q10_18 : List (List ℕ) := [[2,104,184,274,395,476,497,577], [2,104,184,274,395,476,506,577], [2,104,184,274,395,476,511,539,577], [2,104,184,274,395,476,511,550,577], [2,104,184,274,395,476,511,555,577], [2,104,184,274,395,476,511,558,577], [2,104,184,274,395,476,511,572,577], [2,104,184,274,395,476,511,574,577], [2,104,184,274,395,476,511,577,600], [2,104,184,274,395,476,511,577,609], [2,104,184,274,395,476,511,577,616], [2,104,184,274,395,476,511,577,625], [2,104,184,274,395,476,511,577,629], [2,104,184,274,395,476,511,577,630], [2,104,184,274,395,476,511,600], [2,104,184,274,395,476,513,577], [2,104,184,274,395,476,525,577], [2,104,184,274,395,476,529,577], [2,104,184,274,395,476,531,577], [2,104,184,274,395,476,536,577], [2,104,184,274,395,476,539,600], [2,104,184,274,395,476,550,577], [2,104,184,274,395,476,551,577], [2,104,184,274,395,476,552,577], [2,104,184,274,395,476,553,577], [2,104,184,274,395,476,554,577], [2,104,184,274,395,476,555,600], [2,104,184,274,395,476,558,577], [2,104,184,274,395,476,561,577], [2,104,184,274,395,476,562,577]]
 
 def C10_18 : List (List ℕ) := Q10_18.map decK
 
-def M10_18 : List (List ℕ) := [[18, 1, 4], [10, 16], [18, 1, 42], [48, 1, 34], [18, 68, 1], [18, 1, 4], [6, 1, 42], [36, 1, 34], [17, 6], [6, 1, 16], [17, 6], [18, 1, 4], [48, 6, 1], [17, 6], [18, 6, 34], [34, 18], [34, 3], [42, 18], [42, 18], [34, 18], [34, 18, 33], [34, 16], [34, 6], [34, 18], [34, 18], [34, 18], [34, 18], [34, 16], [34, 16], [42, 6]]
+def M10_18 : List (List ℕ) := [[18, 68, 34], [18, 138, 34], [18, 1, 42], [48, 1, 34, 10], [18, 68, 1, 34], [18, 1, 4], [6, 1, 42], [36, 1, 34, 10], [17, 6], [6, 1, 16], [17, 6], [18, 1, 4], [48, 6, 1, 42], [17, 6], [18, 6, 34], [34, 18], [34, 3], [42, 18], [42, 18], [34, 18], [34, 18, 33], [34, 16], [34, 6], [34, 18], [34, 18], [34, 18], [34, 18], [34, 16], [34, 16], [42, 6]]
 
 def Q10_19 : List (List ℕ) := [[2,104,184,274,395,476,565,577], [2,104,184,274,395,476,569,577], [2,104,184,274,395,476,572,600], [2,104,184,274,395,476,574,577], [2,104,184,274,395,476,575,577], [2,104,184,274,395,476,576,577], [2,104,184,274,395,476,577,584], [2,104,184,274,395,476,577,587], [2,104,184,274,395,476,577,592], [2,104,184,274,395,476,577,595], [2,104,184,274,395,476,577,604], [2,104,184,274,395,476,577,606], [2,104,184,274,395,476,577,607], [2,104,184,274,395,476,577,611], [2,104,184,274,395,476,577,613], [2,104,184,274,395,476,577,614], [2,104,184,274,395,476,577,620], [2,104,184,274,395,476,577,622], [2,104,184,274,395,476,577,623], [2,104,184,274,395,476,577,626], [2,104,184,274,395,476,577,627], [2,104,184,274,395,476,577,628], [2,104,184,274,395,476,577,630], [2,104,184,274,395,476,577,632], [2,104,184,274,395,476,577,633], [2,104,184,274,395,476,577,634], [2,104,184,274,395,476,584], [2,104,184,274,395,476,587], [2,104,184,274,395,476,592], [2,104,184,274,395,476,595]]
 
 def C10_19 : List (List ℕ) := Q10_19.map decK
 
-def M10_19 : List (List ℕ) := [[42, 6], [34, 6], [34, 6, 33], [34, 4], [34, 16], [34, 4], [34, 18], [34, 18], [34, 18], [34, 18], [34, 18], [34, 18], [34, 18], [34, 18], [34, 18], [42, 18], [34, 18], [34, 18], [34, 18], [34, 18], [34, 18], [34, 18], [34, 16], [34, 16], [34, 16], [34, 16], [34, 16], [34, 16], [34, 16], [34, 18]]
+def M10_19 : List (List ℕ) := [[42, 6], [34, 6], [34, 6, 33], [34, 4], [34, 16], [34, 4], [34, 18], [34, 18], [34, 18], [34, 18], [34, 18], [34, 18], [34, 18], [34, 18], [34, 18], [42, 18], [34, 18], [34, 18], [34, 18], [34, 18], [34, 18], [34, 18], [34, 16], [34, 16], [34, 16], [34, 16], [34, 18], [34, 18], [34, 18], [34, 18]]
 
 def Q10_20 : List (List ℕ) := [[2,104,184,274,395,476,600,609], [2,104,184,274,395,476,600,611], [2,104,184,274,395,476,600,616], [2,104,184,274,395,476,600,620], [2,104,184,274,395,476,600,625], [2,104,184,274,395,476,600,626], [2,104,184,274,395,476,600,629], [2,104,184,274,395,476,600,630], [2,104,184,274,395,476,614], [2,104,184,274,395,476,616,629], [2,104,184,274,406,476,577], [2,104,184,274,417,476,577], [2,104,184,274,422,454,476,577], [2,104,184,274,422,476,572,577], [2,104,184,274,431,476,577], [2,104,184,274,435,476,572,577], [2,104,184,274,449,476,577], [2,104,184,274,454,476,572,577], [2,104,184,274,463,476,565,577], [2,104,184,274,463,476,572,577], [2,104,184,274,476,511,572,577], [2,104,184,274,476,525,577], [2,104,184,274,476,539,572,577], [2,104,184,274,476,555,572,577], [2,104,184,274,476,562,572,577], [2,104,184,274,476,565,577], [2,104,184,274,476,572,574,577], [2,104,184,274,476,572,575,577], [2,104,184,274,476,572,576,577], [2,104,184,274,476,572,577,600]]
 
 def C10_20 : List (List ℕ) := Q10_20.map decK
 
-def M10_20 : List (List ℕ) := [[34, 18, 33], [34, 18], [34, 18, 33], [34, 18], [34, 18, 33], [34, 18], [34, 18, 33], [34, 18], [34, 16], [34, 18], [34, 18], [34, 18], [66, 6], [34, 6], [34, 16], [34, 66], [34, 18], [34, 6], [66, 3, 4], [66, 3, 4], [66, 6, 96], [18, 36], [18, 66], [18, 66], [18, 6], [18, 32], [18, 4], [18, 32], [18, 4], [18, 34, 17]]
+def M10_20 : List (List ℕ) := [[34, 18, 33], [34, 18], [34, 18, 33], [34, 18], [34, 18, 33], [34, 18], [34, 18, 33], [34, 18], [34, 18], [34, 18], [34, 18], [34, 18], [66, 6], [34, 6], [34, 18], [34, 66], [34, 18], [34, 6], [66, 3, 4], [66, 3, 4], [66, 6, 96, 18], [18, 38], [18, 66], [18, 66], [18, 6], [18, 34], [18, 4], [18, 32], [18, 4], [18, 34, 17]]
 
 def Q10_21 : List (List ℕ) := [[2,104,184,274,476,572,577,609], [2,104,184,274,476,572,577,616], [2,104,184,274,476,572,577,625], [2,104,184,274,476,572,577,629], [2,104,184,274,476,572,577,634], [2,104,184,274,476,572,600], [2,104,184,312,395,476,577], [2,104,184,318,395,476,555,577], [2,104,210,274,395,476,577], [2,104,242,274,395,476,577], [2,104,249,274,352,395,476,577], [2,104,249,274,395,476,539,577], [2,104,253,274,395,476,539,577], [2,104,257,274,344,395,476,577], [2,104,257,274,395,476,539,577], [2,104,261,274,395,476,539,577], [2,104,264,274,395,476,539,577], [2,104,274,318,395,476,539,577], [2,104,274,344,395,476,577], [2,104,274,352,395,476,539,577], [2,104,274,365,395,429,476,577], [2,104,274,365,395,476,539,577], [2,104,274,378,395,476,539,577], [2,104,274,378,395,476,577], [2,104,274,378,476,539,577], [2,104,274,378,476,577], [2,104,274,384,395,476,539,577], [2,104,274,395,422,476,539,577], [2,104,274,395,429,476,577], [2,104,274,395,435,476,539,577]]
 
 def C10_21 : List (List ℕ) := Q10_21.map decK
 
-def M10_21 : List (List ℕ) := [[18, 34], [18, 34], [18, 34], [18, 34], [18, 32], [18, 34], [34, 18], [34, 18, 33], [34, 18], [34, 18], [66, 34], [34, 18], [34, 66], [18, 3, 32], [66, 3, 16], [34, 18], [34, 66], [34, 72, 33], [34, 18], [34, 18], [34, 3, 16], [66, 3, 16], [34, 66, 10], [34, 10], [18, 8], [18, 8], [34, 66], [34, 66], [34, 16], [34, 66]]
+def M10_21 : List (List ℕ) := [[18, 34], [18, 34], [18, 34], [18, 34], [18, 32], [18, 34], [34, 18], [34, 18, 33, 3], [34, 18], [34, 18], [66, 34], [34, 18], [34, 66], [18, 3, 32], [66, 3, 16], [34, 18], [34, 66], [34, 72, 33, 3, 66], [34, 18], [34, 18], [34, 3, 16], [66, 3, 16], [34, 66, 10], [34, 10], [18, 10], [0], [34, 66], [34, 66], [34, 18], [34, 66]]
 
 def Q10_22 : List (List ℕ) := [[2,104,274,395,454,476,539,577], [2,104,274,395,463,476,531,577], [2,104,274,395,463,476,539,577], [2,104,274,395,476,511,539,577], [2,104,274,395,476,525,577], [2,104,274,395,476,529,539,577], [2,104,274,395,476,531,577], [2,104,274,395,476,539,550,577], [2,104,274,395,476,539,555,577], [2,104,274,395,476,539,561,577], [2,104,274,395,476,539,572,577], [2,104,274,395,476,539,575,577], [2,104,274,395,476,539,577,600], [2,104,274,395,476,539,577,609], [2,104,274,395,476,539,577,616], [2,104,274,395,476,539,577,625], [2,104,274,395,476,539,577,629], [2,104,274,395,476,539,577,632], [2,104,274,395,476,539,600], [2,104,274,476,525,577], [2,104,274,476,539,572,577]]
 
 def C10_22 : List (List ℕ) := Q10_22.map decK
 
-def M10_22 : List (List ℕ) := [[34, 66], [66, 3, 8], [66, 3, 8], [66, 10, 96], [18, 40], [18, 10], [18, 32], [18, 8], [18, 34], [18, 8], [18, 34], [18, 32], [18, 34, 17], [18, 34], [18, 34], [18, 34], [18, 34], [18, 32], [18, 34], [18, 8], [10, 34]]
+def M10_22 : List (List ℕ) := [[34, 66], [66, 3, 8], [66, 3, 8], [66, 10, 96, 18], [18, 42], [18, 10], [18, 34], [18, 8], [18, 34], [18, 8], [18, 34], [18, 32], [18, 34, 17], [18, 34], [18, 34], [18, 34], [18, 34], [18, 32], [18, 34], [0], [10, 34]]
 
-def V10 : List (List ℕ) := C10_0 ++ (C10_1 ++ (C10_2 ++ (C10_3 ++ (C10_4 ++ (C10_5 ++ (C10_6 ++ (C10_7 ++ (C10_8 ++ (C10_9 ++ (C10_10 ++ (C10_11 ++ (C10_12 ++ (C10_13 ++ (C10_14 ++ (C10_15 ++ (C10_16 ++ (C10_17 ++ (C10_18 ++ (C10_19 ++ (C10_20 ++ (C10_21 ++ (C10_22))))))))))))))))))))))
+def W10 : List (List ℕ × List (List ℕ)) := [(decK [2,19,104,184,253,274,395,476,577], C10_0), (decK [2,20,104,184,274,395,476,577], C10_1), (decK [2,47,81,104,184,274,395,476,577], C10_2), (decK [2,47,104,184,274,395,476,577,600], C10_3), (decK [2,63,104,184,274,395,511,577], C10_4), (decK [2,81,104,184,274,384,395,476,577], C10_5), (decK [2,104,107,135,274,476,577], C10_6), (decK [2,104,135,173,274,476,577], C10_7), (decK [2,104,135,184,274,476,577,629], C10_8), (decK [2,104,135,274,395,476,572,577], C10_9), (decK [2,104,153,184,274,395,476,577], C10_10), (decK [2,104,175,274,395,476,577,600], C10_11), (decK [2,104,184,253,274,454,476,577], C10_12), (decK [2,104,184,265,395,476,600], C10_13), (decK [2,104,184,274,339,395,476,577], C10_14), (decK [2,104,184,274,386,395,476,600], C10_15), (decK [2,104,184,274,395,440,476,577], C10_16), (decK [2,104,184,274,395,476,496,577], C10_17), (decK [2,104,184,274,395,476,562,577], C10_18), (decK [2,104,184,274,395,476,595], C10_19), (decK [2,104,184,274,476,572,577,600], C10_20), (decK [2,104,274,395,435,476,539,577], C10_21), (decK [2,104,274,476,539,572,577], C10_22)]
 
 def Q9_0 : List (List ℕ) := [[2,2,8,104,135,274,476,577], [2,2,104,135,274,476,577], [2,3,19,104,135,274,476,577], [2,3,104,135,274,476,577], [2,4,8,104,135,274,476,577], [2,4,104,135,274,476,577], [2,5,8,104,135,274,476,577], [2,5,81,104,135,274,476,577], [2,5,104,129,135,274,476,577], [2,5,104,135,184,274,476,577], [2,5,104,135,274,395,476,577], [2,5,104,135,274,476,577], [2,5,104,184,274,395,476,577], [2,8,19,104,135,274,476,577], [2,8,23,104,135,274,476,577], [2,8,47,104,135,274,476,577], [2,8,63,104,135,184,274,476,577], [2,8,63,104,135,274,395,476,577], [2,8,63,104,135,274,476,577], [2,8,63,104,184,274,395,476,577], [2,8,81,104,135,274,476,577], [2,8,104,107,135,274,476,577], [2,8,104,107,184,274,476,577], [2,8,104,107,274,395,476,577], [2,8,104,107,274,476,577], [2,8,104,111,135,274,476,577], [2,8,104,111,274,395,476,577], [2,8,104,122,135,274,476,577], [2,8,104,129,135,274,476,577], [2,8,104,129,184,274,476,577]]
 
 def C9_0 : List (List ℕ) := Q9_0.map decK
 
-def M9_0 : List (List ℕ) := [[72, 40], [36, 12], [80, 72], [36, 12], [65, 72, 40], [36, 12], [72, 40], [17, 72], [80, 68, 36], [9, 68], [9, 68], [9, 36], [33, 68], [72, 40], [72], [72, 40], [136], [136], [72], [136], [72, 40], [68, 36, 80], [68, 36], [68, 20], [36, 20], [68, 36], [68, 20], [36, 20, 64], [68, 36, 80], [68, 36]]
+def M9_0 : List (List ℕ) := [[72, 40], [36, 12], [80, 72], [36, 12], [65, 72, 40, 17], [36, 12], [72, 40], [17, 72], [80, 68, 36], [9, 68], [9, 68], [36, 8], [33, 68], [72, 40], [72], [72, 40], [136], [136], [72, 24], [136], [72, 40], [68, 36, 80], [68, 36], [68, 20], [36, 20, 40], [68, 36], [68, 20], [36, 20, 64, 33, 5], [68, 36, 80], [68, 36]]
 
 def Q9_1 : List (List ℕ) := [[2,8,104,129,274,395,476,577], [2,8,104,129,274,476,577], [2,8,104,135,154,274,476,577], [2,8,104,135,173,274,476,577], [2,8,104,135,184,257,274,476,577], [2,8,104,135,184,274,476,511,577], [2,8,104,135,184,274,476,577], [2,8,104,135,184,274,476,581], [2,8,104,135,184,274,476,600], [2,8,104,135,184,282,476,577], [2,8,104,135,230,274,476,577], [2,8,104,135,249,274,476,577], [2,8,104,135,253,274,476,577], [2,8,104,135,257,274,395,476,577], [2,8,104,135,257,274,476,577], [2,8,104,135,264,274,476,577], [2,8,104,135,274,282,476,577], [2,8,104,135,274,318,476,577], [2,8,104,135,274,338,476,577], [2,8,104,135,274,352,476,577], [2,8,104,135,274,365,476,577], [2,8,104,135,274,384,476,577], [2,8,104,135,274,395,476,511,577], [2,8,104,135,274,395,476,577], [2,8,104,135,274,395,476,581], [2,8,104,135,274,395,476,600], [2,8,104,135,274,422,476,577], [2,8,104,135,274,435,476,577], [2,8,104,135,274,454,476,577], [2,8,104,135,274,463,476,577]]
 
 def C9_1 : List (List ℕ) := Q9_1.map decK
 
-def M9_1 : List (List ℕ) := [[68, 20], [36, 20], [100, 12, 5], [68, 36], [68], [36, 8], [68, 36], [68, 36], [65, 68], [68, 36, 1], [68, 72, 1], [68, 36], [68, 36], [36], [68], [68], [68, 1], [68, 1], [68, 1], [68, 20], [84, 12, 5], [68, 20], [20, 8], [68, 20], [68, 20], [65, 68], [68, 20], [68, 20], [68, 20], [84, 12, 5]]
+def M9_1 : List (List ℕ) := [[68, 20], [36, 20, 40], [100, 12, 5], [68, 36], [68], [36, 8], [68, 36], [68, 36], [65, 68], [68, 36, 1], [68, 72, 1], [68, 36], [68, 36], [36], [68, 12, 16, 36], [68], [68, 1], [68, 1], [68, 1], [68, 20], [84, 12, 5], [68, 20], [20, 8], [68, 20], [68, 20], [65, 68], [68, 20], [68, 20], [68, 20], [84, 12, 5]]
 
 def Q9_2 : List (List ℕ) := [[2,8,104,135,274,476,481,577], [2,8,104,135,274,476,511,577], [2,8,104,135,274,476,525,577], [2,8,104,135,274,476,539,577], [2,8,104,135,274,476,555,577], [2,8,104,135,274,476,572,577], [2,8,104,135,274,476,577], [2,8,104,135,274,476,577,581], [2,8,104,135,274,476,577,600], [2,8,104,135,274,476,577,606], [2,8,104,135,274,476,577,609], [2,8,104,135,274,476,577,616], [2,8,104,135,274,476,577,625], [2,8,104,135,274,476,577,629], [2,8,104,135,274,476,581], [2,8,104,135,274,476,600], [2,8,104,135,282,395,476,577], [2,8,104,135,282,476,577], [2,8,104,173,274,395,476,577], [2,8,104,184,253,274,476,577], [2,8,104,184,257,274,395,476,577], [2,8,104,184,274,384,476,577], [2,8,104,184,274,395,476,511,577], [2,8,104,184,274,395,476,577], [2,8,104,184,274,395,476,581], [2,8,104,184,274,395,476,584], [2,8,104,184,274,395,476,592], [2,8,104,184,274,395,476,600], [2,8,104,184,274,476,525,577], [2,8,104,184,282,395,476,577]]
 
 def C9_2 : List (List ℕ) := Q9_2.map decK
 
-def M9_2 : List (List ℕ) := [[20, 32, 72], [32, 8], [36, 20], [36, 20], [36, 1, 12], [36, 20], [36, 20], [36, 20], [36, 1, 20], [36, 20], [36, 20], [36, 20], [36, 20], [36, 20], [36, 20], [33, 36], [68, 20, 1], [36, 1, 20], [68, 20], [68, 36], [132], [68, 20], [64, 32], [68, 20], [68, 20], [68, 20], [68, 20], [65, 68], [52], [68, 1, 20]]
+def M9_2 : List (List ℕ) := [[20, 32, 72, 5], [8, 36, 20], [36, 20], [36, 20], [36, 1, 12], [36, 20], [36, 20, 40], [36, 20], [36, 1, 20], [36, 20], [36, 20], [36, 20], [36, 20], [36, 20], [36, 20, 40], [36, 40], [68, 20, 1], [36, 20, 40], [68, 20], [68, 36], [132], [68, 20], [64, 32], [68, 20], [68, 20], [68, 20], [68, 20], [65, 68], [52], [68, 1, 20]]
 
 def Q9_3 : List (List ℕ) := [[2,8,104,230,274,476,577], [2,8,104,274,395,476,525,577], [2,8,104,274,476,525,577], [2,8,135,230,274,476,577], [2,10,104,150,274,395,476,577], [2,10,104,184,274,395,476,577], [2,11,19,104,135,274,476,577], [2,11,104,135,274,476,577], [2,14,104,169,184,274,476,577], [2,14,104,169,274,395,476,577], [2,14,104,169,274,476,572,577], [2,14,104,169,274,476,577], [2,14,104,184,274,395,476,577], [2,14,104,184,274,476,572,577], [2,15,19,104,135,274,476,577], [2,15,81,104,135,274,476,577], [2,15,104,135,173,274,476,577], [2,15,104,135,184,274,476,577], [2,15,104,135,274,395,476,577], [2,15,104,135,274,476,577], [2,15,104,184,274,395,476,577], [2,15,104,184,274,476,572,577], [2,16,104,184,274,395,476,577], [2,17,104,178,274,395,476,577], [2,17,104,184,274,395,476,577], [2,18,104,184,274,395,476,577], [2,19,23,104,135,274,476,577], [2,19,23,184,274,395,476,600], [2,19,47,104,135,274,476,577], [2,19,63,104,135,274,395,476,577]]
 
 def C9_3 : List (List ℕ) := Q9_3.map decK
 
-def M9_3 : List (List ℕ) := [[36, 5], [44], [20, 12], [36, 5], [68, 20], [68, 20], [65, 24], [36, 12], [68, 36], [84], [36, 20], [36, 20], [68, 20], [36, 20], [80, 72], [64, 16], [64, 8], [36], [68, 8], [20], [20], [20], [68, 32], [68, 32], [68, 32], [68, 32], [72, 16], [65, 32], [72, 40], [136, 16]]
+def M9_3 : List (List ℕ) := [[36, 5], [44], [28], [36, 5], [68, 20], [68, 20], [65, 24], [36, 12], [68, 36], [84], [36, 20], [36, 20, 40], [68, 20], [36, 20], [80, 72], [64, 16], [64, 8], [36], [68, 8], [36, 8], [20], [20], [68, 32], [68, 32], [68, 32], [68, 32], [72, 16], [65, 32], [72, 40], [136, 16]]
 
 def Q9_4 : List (List ℕ) := [[2,19,63,104,135,274,476,577], [2,19,63,184,274,395,476,600], [2,19,81,104,135,274,476,577], [2,19,104,107,135,274,476,577], [2,19,104,107,274,395,476,577], [2,19,104,110,274,395,476,577], [2,19,104,111,135,274,476,577], [2,19,104,111,274,395,476,584], [2,19,104,111,274,395,476,600], [2,19,104,111,274,476,572,577], [2,19,104,120,274,395,476,577], [2,19,104,122,135,274,476,577], [2,19,104,129,135,274,476,577], [2,19,104,129,274,395,476,577], [2,19,104,135,145,274,476,577], [2,19,104,135,154,274,476,577], [2,19,104,135,173,274,476,577], [2,19,104,135,184,274,476,584], [2,19,104,135,184,274,476,600], [2,19,104,135,230,274,476,577], [2,19,104,135,249,274,476,577], [2,19,104,135,253,274,476,577], [2,19,104,135,257,274,395,476,577], [2,19,104,135,257,274,476,577], [2,19,104,135,264,274,476,577], [2,19,104,135,274,288,476,577], [2,19,104,135,274,318,476,577], [2,19,104,135,274,338,476,577], [2,19,104,135,274,352,476,577], [2,19,104,135,274,365,476,577]]
 
@@ -3102,7 +3209,7 @@ def Q9_5 : List (List ℕ) := [[2,19,104,135,274,384,476,577], [2,19,104,135,274
 
 def C9_5 : List (List ℕ) := Q9_5.map decK
 
-def M9_5 : List (List ℕ) := [[72, 68], [8, 20, 1], [68, 20], [68, 1, 8], [72, 68], [72, 68], [72, 68], [68, 20], [12, 84], [8, 20], [40, 1, 20], [36, 20], [40, 36], [40, 36, 12], [36, 20], [40, 36], [40, 36], [40, 36], [40, 36], [40, 36], [40, 36], [40, 36], [40], [40], [68, 20], [68, 20], [65, 32, 5], [68, 8], [84], [36, 20]]
+def M9_5 : List (List ℕ) := [[72, 68], [8, 20, 1], [68, 20], [68, 1, 8], [72, 68], [72, 68], [72, 68], [68, 20], [12, 84], [8, 20], [40, 1, 20], [36, 20], [40, 36], [40, 36, 12], [36, 20], [40, 36], [40, 36], [40, 36], [40, 36], [40, 36], [40, 36], [40, 36], [40, 36], [40, 36], [68, 20], [68, 20], [65, 32, 5], [68, 8], [84], [36, 20]]
 
 def Q9_6 : List (List ℕ) := [[2,19,104,169,274,476,577], [2,19,104,173,274,395,476,584], [2,19,104,173,274,395,476,600], [2,19,104,173,274,395,476,616], [2,19,104,173,274,476,572,577], [2,19,104,175,274,395,476,577], [2,19,104,175,274,395,476,584], [2,19,104,175,274,395,476,600], [2,19,104,176,274,395,476,577], [2,19,104,178,274,395,476,577], [2,19,104,181,274,395,476,577], [2,19,104,184,217,274,476,577], [2,19,104,184,235,274,395,577], [2,19,104,184,265,395,476,577], [2,19,104,184,265,395,476,600], [2,19,104,184,274,275,476,577], [2,19,104,184,274,283,395,577], [2,19,104,184,274,292,476,577], [2,19,104,184,274,303,395,577], [2,19,104,184,274,323,476,577], [2,19,104,184,274,339,395,577], [2,19,104,184,274,378,476,577], [2,19,104,184,274,385,476,577], [2,19,104,184,274,385,476,584], [2,19,104,184,274,386,476,577], [2,19,104,184,274,386,476,600], [2,19,104,184,274,387,476,577], [2,19,104,184,274,395,408,577], [2,19,104,184,274,395,441,577], [2,19,104,184,274,395,464,577]]
 
@@ -3120,31 +3227,31 @@ def Q9_8 : List (List ℕ) := [[2,19,104,274,395,476,513,577], [2,19,104,274,395
 
 def C9_8 : List (List ℕ) := Q9_8.map decK
 
-def M9_8 : List (List ℕ) := [[36, 16], [44], [36, 16], [44], [44], [33, 16], [36, 16], [20, 64], [5], [80, 72], [36, 12], [36, 12], [65, 5, 32], [72, 16], [36, 12], [72, 16], [65, 8], [72, 16], [68, 48], [68, 8], [36, 9, 12], [68, 24, 12], [68, 8], [40, 1], [36, 12, 5], [36, 9, 12], [36, 8], [36, 12], [36, 9, 12], [36, 9, 12]]
+def M9_8 : List (List ℕ) := [[36, 16], [44], [36, 16], [44], [44], [33, 16], [20, 32], [20, 64], [5], [80, 72], [36, 12], [36, 12], [65, 5, 32], [72, 16], [36, 12], [72, 16], [65, 8], [72, 16], [68, 48], [68, 8], [36, 9, 12], [68, 24, 12], [68, 8], [40, 1], [36, 12, 5], [36, 9, 12], [36, 24], [36, 12], [36, 9, 12], [36, 9, 12]]
 
 def Q9_9 : List (List ℕ) := [[2,23,104,175,274,395,476,600], [2,23,104,184,264,395,476,600], [2,23,104,184,265,395,476,600], [2,23,104,184,274,292,476,577], [2,23,104,184,274,386,476,600], [2,23,104,184,274,395,464,600], [2,23,104,184,274,395,476,584], [2,23,104,184,274,395,476,592], [2,23,104,184,274,395,476,600], [2,23,104,184,274,406,476,600], [2,23,104,184,274,476,572,600], [2,23,104,196,274,476,577], [2,23,104,201,274,476,577], [2,23,104,210,274,395,476,600], [2,23,104,274,378,476,577], [2,23,104,274,395,476,539,600], [2,23,104,274,476,525,577], [2,23,135,274,318,476,577], [2,23,184,274,395,476,511,600], [2,25,104,184,274,323,476,577], [2,25,104,184,274,395,476,577], [2,26,104,184,274,395,476,577], [2,32,104,135,184,274,476,577], [2,32,104,135,274,338,476,577], [2,32,104,135,274,395,476,577], [2,32,104,135,274,476,577], [2,32,104,184,274,395,476,577], [2,33,104,184,274,395,476,577], [2,33,104,274,344,395,476,577], [2,35,104,184,274,395,476,577]]
 
 def C9_9 : List (List ℕ) := Q9_9.map decK
 
-def M9_9 : List (List ℕ) := [[68, 32], [68, 32], [68, 32], [68, 48], [68, 32], [68, 32], [68], [68], [68, 32], [68, 32], [36, 64], [36, 9, 12], [12, 33, 5], [68, 32], [36, 17, 20], [36, 64], [20, 33, 36], [40, 9], [16, 1, 4], [68, 20], [68, 20], [68, 32], [68, 66], [68, 66, 1], [68, 66], [36, 34], [68, 66], [68, 34], [68, 34], [68, 32]]
+def M9_9 : List (List ℕ) := [[68, 32], [68, 32], [68, 32], [68, 48], [68, 32], [68, 32], [68], [68], [68, 32], [68, 32], [36, 64], [36, 9, 12], [12, 33, 5], [68, 32], [36, 17, 20], [36, 64], [20, 33, 36], [40, 9], [16, 1, 4], [68, 20], [68, 20], [68, 32], [68, 66], [68, 66, 1], [68, 66], [36, 34, 12], [68, 66], [68, 34], [68, 34], [68, 32]]
 
 def Q9_10 : List (List ℕ) := [[2,36,104,184,274,395,476,577], [2,37,104,184,274,395,476,577], [2,38,104,111,274,395,476,577], [2,38,104,135,184,274,476,577], [2,38,104,135,274,352,476,577], [2,38,104,135,274,395,476,577], [2,38,104,135,274,476,577], [2,38,104,173,274,395,476,577], [2,38,104,184,274,323,476,577], [2,38,104,184,274,339,395,577], [2,38,104,184,274,395,476,577], [2,38,104,184,274,395,476,589], [2,38,104,184,274,395,476,600], [2,38,104,184,274,476,572,577], [2,38,104,210,274,395,476,577], [2,38,104,249,274,395,476,577], [2,38,104,274,395,476,539,577], [2,38,184,274,395,476,600], [2,39,47,104,135,274,476,577], [2,39,104,135,274,476,577], [2,42,104,184,274,378,476,577], [2,42,104,184,274,395,476,577], [2,42,104,274,378,395,476,577], [2,42,104,274,378,476,539,577], [2,42,104,274,378,476,577], [2,42,104,274,395,476,539,577], [2,43,47,104,135,274,476,577], [2,43,81,104,135,274,476,577], [2,43,104,135,184,274,476,577], [2,43,104,135,274,384,476,577]]
 
 def C9_10 : List (List ℕ) := Q9_10.map decK
 
-def M9_10 : List (List ℕ) := [[68, 32], [68, 32], [66, 32, 5], [68, 10], [68, 10], [68, 8, 66], [36, 10], [66, 36], [68, 34], [36, 66], [68, 34], [68, 34], [65, 36, 66], [36, 66], [68, 34], [66, 32], [36, 18], [34, 18], [65, 24], [36, 12], [84], [68, 20], [68, 12], [36, 12], [36, 12], [36, 12], [80, 72], [64, 16], [68, 8], [64, 8]]
+def M9_10 : List (List ℕ) := [[68, 32], [68, 32], [66, 32, 5], [68, 10], [68, 10], [68, 8, 66], [36, 12, 34], [66, 36], [68, 34], [36, 66], [68, 34], [68, 34], [65, 36, 66], [36, 66], [68, 34], [66, 32], [36, 18], [34, 18], [65, 24], [36, 12], [84], [68, 20], [68, 12], [36, 12], [36, 12, 48], [36, 12], [80, 72], [64, 16], [68, 8], [64, 8]]
 
 def Q9_11 : List (List ℕ) := [[2,43,104,135,274,395,476,577], [2,43,104,135,274,476,577], [2,43,104,184,274,395,476,577], [2,43,104,274,395,476,539,577], [2,44,104,184,274,387,476,577], [2,44,104,184,274,395,476,577], [2,45,104,184,274,395,476,577], [2,46,104,184,274,395,476,577], [2,47,63,104,135,184,274,476,577], [2,47,63,104,135,274,476,577], [2,47,63,184,274,395,476,600], [2,47,81,104,135,274,476,577], [2,47,104,107,135,274,476,577], [2,47,104,107,184,274,476,577], [2,47,104,111,135,274,476,577], [2,47,104,116,274,395,476,577], [2,47,104,120,274,395,476,577], [2,47,104,122,135,274,476,577], [2,47,104,129,135,274,476,577], [2,47,104,129,184,274,476,577], [2,47,104,135,154,274,476,577], [2,47,104,135,173,274,476,577], [2,47,104,135,184,257,274,476,577], [2,47,104,135,184,274,476,511,577], [2,47,104,135,184,274,476,592], [2,47,104,135,184,274,476,600], [2,47,104,135,217,274,476,577], [2,47,104,135,230,274,476,577], [2,47,104,135,233,274,476,577], [2,47,104,135,249,274,476,577]]
 
 def C9_11 : List (List ℕ) := Q9_11.map decK
 
-def M9_11 : List (List ℕ) := [[20], [20], [20], [12], [68, 8], [68, 8], [68, 32], [68, 32], [136, 16], [24, 1, 64], [9], [80, 72], [68, 80, 36], [68, 36], [68, 16], [68, 8], [68, 8], [20, 36], [80, 68, 36], [68, 36], [12, 100], [72, 68], [68, 8], [8, 36, 1], [68, 36], [68, 1, 8], [72, 68, 36], [72, 68, 1], [72, 68], [72, 68]]
+def M9_11 : List (List ℕ) := [[20], [36, 8], [20], [12], [68, 8], [68, 8], [68, 32], [68, 32], [136, 16], [24, 1, 64], [9], [80, 72], [68, 80, 36], [68, 36], [68, 16], [68, 8], [68, 8], [20, 36], [80, 68, 36], [68, 36], [12, 100], [72, 68], [68, 8], [8, 36, 1], [68, 36], [68, 1, 8], [72, 68, 36], [72, 68, 1], [72, 68], [72, 68]]
 
 def Q9_12 : List (List ℕ) := [[2,47,104,135,253,274,476,577], [2,47,104,135,257,274,476,577], [2,47,104,135,264,274,476,577], [2,47,104,135,274,301,476,577], [2,47,104,135,274,318,476,577], [2,47,104,135,274,338,476,577], [2,47,104,135,274,352,476,577], [2,47,104,135,274,365,476,577], [2,47,104,135,274,384,476,577], [2,47,104,135,274,395,476,592], [2,47,104,135,274,395,476,600], [2,47,104,135,274,422,476,577], [2,47,104,135,274,435,476,577], [2,47,104,135,274,454,476,577], [2,47,104,135,274,463,476,577], [2,47,104,135,274,476,493,577], [2,47,104,135,274,476,511,577], [2,47,104,135,274,476,525,577], [2,47,104,135,274,476,539,577], [2,47,104,135,274,476,555,577], [2,47,104,135,274,476,572,577], [2,47,104,135,274,476,577,592], [2,47,104,135,274,476,577,600], [2,47,104,135,274,476,577,606], [2,47,104,135,274,476,577,609], [2,47,104,135,274,476,577,616], [2,47,104,135,274,476,577,625], [2,47,104,135,274,476,577,629], [2,47,104,135,274,476,592], [2,47,104,135,274,476,600]]
 
 def C9_12 : List (List ℕ) := Q9_12.map decK
 
-def M9_12 : List (List ℕ) := [[68, 8], [12, 1, 64], [68, 8], [72, 68], [72, 68], [68, 1, 8], [68, 20], [12, 20], [72, 68], [64, 8], [65, 8], [72, 68], [72, 68], [72, 68], [12, 84], [8, 20], [40, 1, 20], [36, 20], [36, 20], [40, 36, 12], [40, 36], [40, 36], [40, 36], [40, 36], [40, 36], [40, 36], [40, 36], [40, 36], [40], [40]]
+def M9_12 : List (List ℕ) := [[68, 8], [12, 1, 64], [68, 8], [72, 68], [72, 68], [68, 1, 8], [68, 20], [12, 20], [72, 68], [64, 8], [65, 8], [72, 68], [72, 68], [72, 68], [12, 84], [8, 20], [40, 1, 20], [36, 20], [36, 20], [40, 36, 12], [40, 36], [40, 36], [40, 36], [40, 36], [40, 36], [40, 36], [40, 36], [40, 36], [40, 36], [40, 36]]
 
 def Q9_13 : List (List ℕ) := [[2,47,104,145,274,395,476,577], [2,47,104,145,274,476,577], [2,47,104,150,274,395,476,577], [2,47,104,169,274,395,476,577], [2,47,104,169,274,476,572,577], [2,47,104,169,274,476,577], [2,47,104,174,274,395,476,577], [2,47,104,174,274,395,476,592], [2,47,104,175,274,395,476,577], [2,47,104,175,274,395,476,600], [2,47,104,178,274,395,476,577], [2,47,104,184,217,274,476,577], [2,47,104,184,235,274,395,577], [2,47,104,184,252,274,476,577], [2,47,104,184,253,274,476,592], [2,47,104,184,253,274,476,600], [2,47,104,184,263,274,476,577], [2,47,104,184,265,395,476,577], [2,47,104,184,265,395,476,600], [2,47,104,184,274,292,476,577], [2,47,104,184,274,296,395,577], [2,47,104,184,274,303,395,577], [2,47,104,184,274,323,476,577], [2,47,104,184,274,339,395,577], [2,47,104,184,274,378,476,577], [2,47,104,184,274,381,476,577], [2,47,104,184,274,384,476,592], [2,47,104,184,274,384,476,600], [2,47,104,184,274,384,476,616], [2,47,104,184,274,386,476,577]]
 
@@ -3162,49 +3269,49 @@ def Q9_15 : List (List ℕ) := [[2,47,104,202,274,395,476,577], [2,47,104,210,27
 
 def C9_15 : List (List ℕ) := Q9_15.map decK
 
-def M9_15 : List (List ℕ) := [[68, 8], [68, 8], [68, 8], [68, 8], [36, 64], [68, 16], [68, 16], [36, 12], [48, 36], [36, 64], [68, 32], [68, 32], [36, 64], [32, 64], [33, 64], [36, 16], [20, 32], [17], [68, 8], [68, 32], [68, 16], [68, 8], [68, 8], [20], [68, 32], [68, 32], [68, 8], [68, 8], [68, 8], [40, 36]]
+def M9_15 : List (List ℕ) := [[68, 8], [68, 8], [68, 8], [68, 8], [36, 64], [68, 16], [68, 16], [36, 12], [48, 36], [36, 64], [68, 32], [68, 32], [36, 64], [32, 64], [33, 64], [20, 32], [20, 32], [17], [68, 8], [68, 32], [68, 16], [68, 8], [68, 8], [20], [68, 32], [68, 32], [68, 8], [68, 8], [68, 8], [40, 36]]
 
 def Q9_16 : List (List ℕ) := [[2,54,104,184,274,395,476,577], [2,54,104,184,274,395,476,593], [2,54,104,184,274,395,476,600], [2,54,104,184,274,476,572,577], [2,54,104,274,395,476,539,577], [2,56,104,184,274,395,476,577], [2,56,104,184,274,449,476,577], [2,57,104,184,274,395,476,577], [2,58,104,184,274,395,476,577], [2,59,104,184,274,395,476,577], [2,60,104,135,184,274,476,577], [2,60,104,135,274,395,476,577], [2,60,104,135,274,454,476,577], [2,60,104,135,274,476,577], [2,60,104,150,274,395,476,577], [2,60,104,184,253,274,476,577], [2,60,104,184,274,384,476,577], [2,60,104,184,274,395,441,577], [2,60,104,184,274,395,476,577], [2,60,104,184,274,395,476,594], [2,60,104,184,274,395,476,600], [2,60,104,184,274,406,476,577], [2,60,104,184,274,422,476,577], [2,60,104,184,274,476,572,577], [2,60,104,274,395,476,539,577], [2,60,184,274,395,476,600], [2,61,104,184,274,395,476,577], [2,62,81,104,135,274,476,577], [2,62,104,135,274,476,577], [2,63,81,104,135,274,476,577]]
 
 def C9_16 : List (List ℕ) := Q9_16.map decK
 
-def M9_16 : List (List ℕ) := [[68, 32], [64, 32], [96], [36, 64], [36, 64], [68, 10], [68, 10], [68, 32], [68, 32], [68, 8], [68, 8, 66], [68, 10], [68, 10], [36, 10], [68, 10], [66, 8, 5], [66, 12], [68, 10], [68, 10], [68, 10], [65, 12, 66], [68, 10], [66, 8], [36, 10], [36, 66], [34, 6], [68, 34], [65, 24], [36, 8], [24, 1, 64]]
+def M9_16 : List (List ℕ) := [[68, 32], [64, 32], [96], [36, 64], [36, 64], [68, 10], [68, 10], [68, 32], [68, 32], [68, 8], [68, 8, 66], [68, 10], [68, 10], [36, 12, 34], [68, 10], [66, 8, 5], [66, 12], [68, 10], [68, 10], [68, 10], [65, 12, 66], [68, 10], [66, 8], [36, 10], [36, 66], [34, 6], [68, 34], [65, 24], [36, 8], [24, 1, 64]]
 
 def Q9_17 : List (List ℕ) := [[2,63,104,107,135,274,476,577], [2,63,104,122,135,274,577], [2,63,104,129,135,274,476,577], [2,63,104,135,154,274,577], [2,63,104,135,184,230,274,476,577], [2,63,104,135,184,274,395,476,600], [2,63,104,135,184,274,476,600], [2,63,104,135,225,274,476,577], [2,63,104,135,230,274,395,476,577], [2,63,104,135,230,274,476,577], [2,63,104,135,257,274,577], [2,63,104,135,274,318,476,577], [2,63,104,135,274,338,476,577], [2,63,104,135,274,365,577], [2,63,104,135,274,395,476,600], [2,63,104,135,274,463,577], [2,63,104,135,274,476,511,577], [2,63,104,135,274,476,525,577], [2,63,104,135,274,476,577,600], [2,63,104,135,274,476,595], [2,63,104,135,274,476,600], [2,63,104,135,274,511,577], [2,63,104,135,312,476,577], [2,63,104,141,274,476,577], [2,63,104,154,184,274,395,600], [2,63,104,169,274,476,577], [2,63,104,175,274,395,476,600], [2,63,104,184,230,274,395,476,577], [2,63,104,184,257,274,395,600], [2,63,104,184,265,395,476,600]]
 
 def C9_17 : List (List ℕ) := Q9_17.map decK
 
-def M9_17 : List (List ℕ) := [[68, 20], [20, 17, 5], [68, 20], [12, 5, 9], [132, 8], [12, 64], [12, 5], [68, 20, 12], [132, 8], [4], [12, 5, 9], [12, 5, 68], [68, 12], [12, 5, 9], [12, 5], [12, 5, 9], [9], [36, 1], [12, 5], [12, 5, 9], [9, 36], [12, 9, 5], [12, 5, 9], [12, 5, 9], [65, 20], [12, 5, 9], [33, 68, 8], [4], [65, 12], [33, 68, 8]]
+def M9_17 : List (List ℕ) := [[68, 20], [20, 17, 5, 12], [68, 20], [12, 5, 9, 20], [132, 8], [12, 64], [12, 5], [68, 20, 12], [132, 8], [68, 12], [12, 5, 9], [12, 5, 68, 40], [68, 12], [12, 5, 9, 36], [12, 5], [12, 5, 9], [9], [36, 1], [12, 5], [12, 5, 9, 36], [12, 36], [12, 9, 5], [12, 5, 9, 36], [12, 5, 9, 36], [65, 20], [12, 5, 9, 36], [33, 68, 8], [4], [65, 12], [33, 68, 8]]
 
 def Q9_18 : List (List ℕ) := [[2,63,104,184,274,308,395,577], [2,63,104,184,274,365,395,600], [2,63,104,184,274,386,476,600], [2,63,104,184,274,395,463,600], [2,63,104,184,274,395,464,600], [2,63,104,184,274,395,476,600], [2,63,104,184,274,395,497,577], [2,63,104,184,274,395,511,600], [2,63,104,184,274,417,476,600], [2,63,104,184,274,476,572,600], [2,63,104,184,312,395,476,600], [2,63,104,213,274,476,577], [2,63,104,225,274,476,577], [2,63,104,242,274,395,476,600], [2,63,104,274,378,476,577], [2,63,104,274,395,476,539,600], [2,63,104,274,476,525,577], [2,63,135,274,476,511,577], [2,63,184,274,308,395,577], [2,63,184,274,395,476,511,600], [2,67,104,135,184,274,476,577], [2,67,104,135,274,395,476,577], [2,67,104,135,274,476,525,577], [2,67,104,135,274,476,577], [2,67,104,184,274,395,476,577], [2,67,104,184,274,476,525,577], [2,67,104,274,395,476,525,577], [2,67,104,274,476,525,577], [2,68,104,184,274,395,476,577], [2,68,104,274,395,476,539,577]]
 
 def C9_18 : List (List ℕ) := Q9_18.map decK
 
-def M9_18 : List (List ℕ) := [[65, 8], [9, 68], [33, 68, 8], [33, 12], [33, 68, 8], [33, 68, 8], [33, 8], [33, 8], [33, 68, 8], [65, 68, 8], [33, 5, 8], [12, 5, 9], [12, 9, 5], [9, 68, 32], [20, 5, 17], [65, 68, 16], [36, 33], [36, 17, 33], [48, 17, 4], [17, 4], [68, 1, 36], [68, 1, 20], [36, 34, 1], [36, 1, 20], [68, 1, 20], [36, 1, 20], [36, 1, 12], [20, 12, 18], [68, 32], [32, 64]]
+def M9_18 : List (List ℕ) := [[65, 8], [9, 68], [33, 68, 8], [33, 12], [33, 68, 8], [33, 68, 8], [33, 8], [33, 8], [33, 68, 8], [65, 68, 8], [33, 5, 8], [12, 5, 9, 36], [12, 9, 5], [9, 68, 32], [20, 5, 17, 36], [65, 68, 16], [36, 33], [36, 17, 33], [48, 17, 4], [17, 4], [68, 1, 36, 66], [68, 1, 20, 66], [36, 34, 1, 20], [36, 34, 12], [68, 1, 20, 66], [36, 1, 20, 34], [36, 1, 12, 34], [20, 18, 36], [68, 32], [32, 64]]
 
 def Q9_19 : List (List ℕ) := [[2,69,104,184,274,395,476,577], [2,69,104,274,395,476,531,577], [2,70,104,184,274,395,476,577], [2,71,104,111,274,395,476,577], [2,71,104,135,184,274,476,577], [2,71,104,135,274,395,476,577], [2,71,104,135,274,476,539,577], [2,71,104,135,274,476,577], [2,71,104,154,184,274,395,577], [2,71,104,173,274,395,476,577], [2,71,104,184,274,378,476,577], [2,71,104,184,274,395,476,577], [2,71,104,184,274,395,476,597], [2,71,104,184,274,395,476,600], [2,71,104,184,274,476,572,577], [2,71,104,242,274,395,476,577], [2,71,104,249,274,395,476,577], [2,71,104,261,274,395,476,577], [2,71,104,274,378,395,476,577], [2,71,104,274,378,476,539,577], [2,71,104,274,378,476,577], [2,71,104,274,395,476,529,577], [2,71,104,274,395,476,539,577], [2,71,104,274,395,476,539,597], [2,71,104,274,395,476,539,600], [2,71,104,274,395,476,550,577], [2,71,104,274,476,539,572,577], [2,71,184,274,395,476,511,577], [2,71,184,274,395,476,600], [2,71,274,395,476,511,539,577]]
 
 def C9_19 : List (List ℕ) := Q9_19.map decK
 
-def M9_19 : List (List ℕ) := [[68, 32], [96, 20], [96, 68], [68, 34], [68, 10], [68, 8, 20], [36, 10], [36, 10], [20, 10], [68, 34], [84, 34], [68, 34], [68, 34], [65, 36], [36, 66], [68, 34], [68], [68, 34], [68, 16, 12], [36, 18], [36, 18], [36, 18], [36, 18], [36, 18], [33, 16], [36], [20, 66], [48], [34, 18], [24, 1]]
+def M9_19 : List (List ℕ) := [[68, 32], [96, 20], [96, 68], [68, 34], [68, 10], [68, 8, 20, 66], [36, 10], [36, 10, 12, 34], [20, 10], [68, 34], [84, 34], [68, 34], [68, 34], [65, 36], [36, 66], [68, 34], [68], [68, 34], [68, 16, 12, 66], [36, 18], [36, 18, 20, 34], [36, 18], [36, 18], [36, 18], [33, 16], [36], [20, 66], [48], [34, 18], [24, 1]]
 
 def Q9_20 : List (List ℕ) := [[2,71,274,395,476,539,600], [2,72,104,135,274,476,577], [2,72,104,184,274,395,476,600], [2,74,104,184,274,395,476,577], [2,74,104,274,395,476,539,577], [2,75,104,184,274,395,476,577], [2,75,104,184,274,476,572,577], [2,76,104,184,274,395,476,577], [2,76,104,184,274,476,565,577], [2,77,104,184,274,395,476,577], [2,78,104,135,184,274,476,577], [2,78,104,135,274,395,476,577], [2,78,104,135,274,476,572,577], [2,78,104,135,274,476,577], [2,78,104,169,184,274,476,577], [2,78,104,169,274,395,476,577], [2,78,104,169,274,476,572,577], [2,78,104,169,274,476,577], [2,78,104,184,253,274,476,577], [2,78,104,184,263,274,476,577], [2,78,104,184,274,365,395,577], [2,78,104,184,274,384,476,577], [2,78,104,184,274,395,476,577], [2,78,104,184,274,395,476,599], [2,78,104,184,274,395,476,600], [2,78,104,184,274,417,476,577], [2,78,104,184,274,422,476,577], [2,78,104,184,274,476,562,577], [2,78,104,184,274,476,572,577], [2,78,104,184,274,476,572,599]]
 
 def C9_20 : List (List ℕ) := Q9_20.map decK
 
-def M9_20 : List (List ℕ) := [[18, 10], [12, 40, 5], [68, 32], [68, 34], [36, 18], [68, 32], [32, 64], [68, 8], [96, 12], [72, 68], [68, 8, 36], [68, 10], [36, 10], [36, 10], [68, 8, 36], [84, 10], [36, 10], [36, 10], [68, 10], [68, 10], [68, 34], [68, 10], [68, 10], [68, 10], [65, 12], [68, 10], [68], [36, 10], [36, 10], [36, 10]]
+def M9_20 : List (List ℕ) := [[18, 10], [12, 40, 5, 9, 36], [68, 32], [68, 34], [36, 18], [68, 32], [32, 64], [68, 8], [96, 12], [72, 68], [68, 8, 36, 66], [68, 10], [36, 10], [36, 10, 12, 34], [68, 8, 36, 66], [84, 10], [36, 10], [36, 10, 12, 34], [68, 10], [68, 10], [68, 34], [68, 10], [68, 10], [68, 10], [65, 12], [68, 10], [68], [36, 10], [36, 10], [36, 10]]
 
 def Q9_21 : List (List ℕ) := [[2,78,104,184,274,476,572,600], [2,78,104,184,274,476,574,577], [2,78,104,274,395,476,539,577], [2,78,104,274,476,539,572,577], [2,78,184,274,395,476,511,577], [2,78,184,274,395,476,600], [2,78,184,274,476,511,572,577], [2,78,184,274,476,572,600], [2,79,104,184,274,395,476,577], [2,79,104,184,274,476,572,577], [2,79,104,274,395,476,539,577], [2,80,104,184,274,395,476,577], [2,80,104,184,274,476,572,577], [2,81,104,107,135,274,476,577], [2,81,104,111,135,274,476,577], [2,81,104,120,274,395,476,577], [2,81,104,122,135,274,476,577], [2,81,104,129,135,274,476,577], [2,81,104,135,154,274,476,577], [2,81,104,135,173,274,476,577], [2,81,104,135,229,274,476,577], [2,81,104,135,230,274,476,577], [2,81,104,135,248,274,476,577], [2,81,104,135,249,274,476,577], [2,81,104,135,253,274,476,577], [2,81,104,135,257,274,476,577], [2,81,104,135,264,274,476,577], [2,81,104,135,274,317,476,577], [2,81,104,135,274,318,476,577], [2,81,104,135,274,338,476,577]]
 
 def C9_21 : List (List ℕ) := Q9_21.map decK
 
-def M9_21 : List (List ℕ) := [[33, 8], [36], [36, 66], [20, 34], [36], [34, 6], [20, 1], [18, 6], [68, 34], [36, 66], [36, 66], [68, 10], [36, 10], [68, 16, 36], [68, 16], [64, 32], [20, 1], [68, 16, 192], [12, 1, 64], [192, 12], [68, 8, 36], [64, 1, 8], [12, 1], [12, 1], [68, 8], [9, 100], [68, 8, 192], [68, 8], [64, 8], [68, 1, 8]]
+def M9_21 : List (List ℕ) := [[33, 8], [36], [36, 66], [20, 34], [36], [34, 6], [20, 1], [18, 6], [68, 34], [36, 66], [36, 66], [68, 10], [36, 10], [68, 16, 36], [68, 16], [64, 32], [20, 1], [68, 16, 192, 36], [12, 1, 64], [192, 12], [68, 8, 36], [64, 1, 8], [12, 1], [12, 1], [68, 8], [9, 100], [68, 8, 192], [68, 8], [64, 8], [68, 1, 8]]
 
 def Q9_22 : List (List ℕ) := [[2,81,104,135,274,352,476,577], [2,81,104,135,274,365,476,577], [2,81,104,135,274,384,476,577], [2,81,104,135,274,421,476,577], [2,81,104,135,274,422,476,577], [2,81,104,135,274,435,476,577], [2,81,104,135,274,454,476,577], [2,81,104,135,274,463,476,577], [2,81,104,135,274,476,506,577], [2,81,104,135,274,476,511,577], [2,81,104,135,274,476,525,577], [2,81,104,135,274,476,539,577], [2,81,104,135,274,476,555,577], [2,81,104,135,274,476,572,577], [2,81,104,135,274,476,577,600], [2,81,104,135,274,476,577,606], [2,81,104,135,274,476,577,609], [2,81,104,135,274,476,577,616], [2,81,104,135,274,476,577,625], [2,81,104,135,274,476,577,629], [2,81,104,135,274,476,600], [2,81,104,144,274,395,476,577], [2,81,104,145,274,395,476,577], [2,81,104,150,274,395,476,577], [2,81,104,169,184,274,476,577], [2,81,104,169,274,395,476,577], [2,81,104,169,274,476,572,577], [2,81,104,169,274,476,577], [2,81,104,175,274,395,476,577], [2,81,104,178,274,395,476,577]]
 
 def C9_22 : List (List ℕ) := Q9_22.map decK
 
-def M9_22 : List (List ℕ) := [[12, 1], [12, 1, 64], [192, 12], [12, 1], [12, 1], [12, 1], [12, 1], [12, 1, 64], [12, 1, 32], [8, 1, 32], [36, 1, 20], [36, 8], [12, 32], [36, 8], [33, 8], [32, 8], [12, 1], [32, 8], [12, 1], [12, 32], [36, 12], [68, 8], [64, 8], [68, 8], [12, 1], [84], [36, 8], [32, 8], [64, 32], [64, 32]]
+def M9_22 : List (List ℕ) := [[12, 1], [12, 1, 64], [192, 12], [12, 1], [12, 1], [12, 1], [12, 1], [12, 1, 64, 148], [12, 1, 32, 20], [8, 1, 32], [36, 1, 20], [36, 8], [12, 32], [36, 8], [33, 8], [32, 8], [12, 1], [32, 8], [12, 1], [12, 32], [36, 12], [68, 8], [64, 8], [68, 8], [12, 1], [84], [36, 8], [36, 72], [64, 32], [64, 32]]
 
 def Q9_23 : List (List ℕ) := [[2,81,104,184,216,274,476,577], [2,81,104,184,217,274,476,577], [2,81,104,184,235,274,395,577], [2,81,104,184,265,395,476,577], [2,81,104,184,274,292,476,577], [2,81,104,184,274,303,395,577], [2,81,104,184,274,323,476,577], [2,81,104,184,274,339,395,577], [2,81,104,184,274,378,476,577], [2,81,104,184,274,386,476,577], [2,81,104,184,274,387,476,577], [2,81,104,184,274,395,408,577], [2,81,104,184,274,395,441,577], [2,81,104,184,274,395,464,577], [2,81,104,184,274,395,476,577], [2,81,104,184,274,395,476,595], [2,81,104,184,274,405,476,577], [2,81,104,184,274,406,476,577], [2,81,104,184,274,416,476,577], [2,81,104,184,274,417,476,577], [2,81,104,184,274,431,476,577], [2,81,104,184,274,449,476,577], [2,81,104,184,274,476,525,577], [2,81,104,184,274,476,565,577], [2,81,104,184,311,395,476,577], [2,81,104,184,312,395,476,577], [2,81,104,209,274,395,476,577], [2,81,104,210,274,395,476,577], [2,81,104,241,274,395,476,577], [2,81,104,242,274,395,476,577]]
 
@@ -3216,145 +3323,145 @@ def Q9_24 : List (List ℕ) := [[2,81,104,274,344,395,476,577], [2,81,104,274,37
 
 def C9_24 : List (List ℕ) := Q9_24.map decK
 
-def M9_24 : List (List ℕ) := [[64, 32], [20, 1], [36, 16], [32, 16], [64, 32], [68, 32], [32, 64], [36], [16, 64], [48, 36], [128], [68, 32], [72, 68], [72, 68], [40, 36], [40, 36, 34], [68, 32], [68, 32], [68, 8], [72, 68], [40, 36], [36, 10], [64, 32], [68, 32], [68, 32], [64, 32], [72], [36, 64], [36, 64], [68, 32]]
+def M9_24 : List (List ℕ) := [[64, 32], [20, 1], [36, 16], [36, 80], [64, 32], [68, 32], [32, 64], [20, 96], [16, 64], [48, 36], [128], [68, 32], [72, 68], [72, 68], [36, 10, 34], [40, 36, 34], [68, 32], [68, 32], [68, 8], [72, 68], [36, 10, 34], [36, 10], [64, 32], [68, 32], [68, 32], [64, 32], [72], [36, 64], [36, 64], [68, 32]]
 
 def Q9_25 : List (List ℕ) := [[2,90,104,184,274,395,476,577], [2,90,104,184,274,395,476,614], [2,91,104,135,184,274,476,577], [2,91,104,135,274,395,476,577], [2,91,104,135,274,476,577], [2,91,104,135,274,476,577,616], [2,91,104,184,264,395,476,577], [2,91,104,184,274,395,476,577], [2,91,104,184,274,395,476,587], [2,91,104,184,274,395,476,600], [2,91,104,184,274,476,572,577], [2,91,104,274,395,476,539,577], [2,93,104,184,274,395,476,577], [2,94,104,184,274,395,476,577], [2,96,104,135,184,274,476,577], [2,96,104,135,274,395,476,577], [2,96,104,135,274,476,577], [2,96,104,135,274,476,577,625], [2,96,104,178,274,395,476,577], [2,96,104,184,274,384,476,577], [2,96,104,184,274,395,476,577], [2,96,104,184,274,395,476,592], [2,96,104,184,274,395,476,600], [2,96,104,184,274,476,572,577], [2,96,104,274,395,476,539,577], [2,97,104,184,274,395,476,577], [2,98,104,184,274,395,476,577], [2,99,104,135,184,274,476,577], [2,99,104,135,274,395,476,577], [2,99,104,135,274,476,577]]
 
 def C9_25 : List (List ℕ) := Q9_25.map decK
 
-def M9_25 : List (List ℕ) := [[68, 32], [64, 32], [12, 1], [12, 1], [36, 8], [34, 12], [64, 32], [68, 32], [64, 32], [65, 32], [36, 64], [36, 64], [68, 34], [68, 32], [72, 68], [68, 8], [40, 36], [36, 10], [68, 32], [64, 32], [68, 32], [64, 32], [96], [36, 64], [36, 64], [68, 32], [68, 34], [72, 68], [72, 68], [40, 36]]
+def M9_25 : List (List ℕ) := [[68, 32], [64, 32], [12, 1], [12, 1], [36, 10, 34], [34, 12], [64, 32], [68, 32], [64, 32], [65, 32], [36, 64], [36, 64], [68, 34], [68, 32], [72, 68], [68, 8], [36, 10, 34], [36, 10], [68, 32], [64, 32], [68, 32], [64, 32], [96], [36, 64], [36, 64], [68, 32], [68, 34], [72, 68], [72, 68], [40, 36, 34, 12]]
 
 def Q9_26 : List (List ℕ) := [[2,99,104,135,274,476,577,629], [2,99,104,184,274,395,463,577], [2,99,104,184,274,395,476,577], [2,99,104,184,274,395,476,595], [2,99,104,184,274,395,476,600], [2,99,104,184,274,476,572,577], [2,99,104,274,395,476,539,577], [2,101,104,184,274,395,476,577], [2,101,104,274,395,476,539,577], [2,102,104,184,274,395,476,577], [2,103,104,184,274,395,476,577], [2,103,104,184,274,476,572,577], [2,104,105,107,135,274,476,577], [2,104,105,135,274,476,577], [2,104,106,135,274,476,577], [2,104,107,122,135,274,476,577], [2,104,107,135,154,274,476,577], [2,104,107,135,184,274,476,511,577], [2,104,107,135,257,274,476,577], [2,104,107,135,274,365,476,577], [2,104,107,135,274,395,476,511,577], [2,104,107,135,274,463,476,577], [2,104,107,135,274,476,511,577], [2,104,107,135,274,476,577], [2,104,107,135,274,476,600], [2,104,107,135,338,476,577], [2,104,107,184,274,395,476,511,577], [2,104,107,274,338,476,577], [2,104,107,274,476,525,577], [2,104,108,135,274,476,577]]
 
 def C9_26 : List (List ℕ) := Q9_26.map decK
 
-def M9_26 : List (List ℕ) := [[40, 36, 34], [160], [96, 68], [96], [33, 64], [40, 68], [48, 68], [68, 34], [36, 66], [96, 68], [68, 34], [36, 66], [35, 66], [10, 3, 18], [34, 10], [18, 66, 34], [66, 10, 34], [34], [66, 18, 10], [66, 10, 18], [18], [66, 18, 10], [18], [34, 10], [34, 3, 10], [34, 3], [18], [34, 3], [18], [10, 3, 34]]
+def M9_26 : List (List ℕ) := [[40, 36, 34], [160], [96, 68], [96], [33, 64], [40, 68], [48, 68], [68, 34], [36, 66], [96, 68], [68, 34], [36, 66], [35, 66], [10, 3, 18], [34, 10], [18, 66, 34], [66, 10, 34], [34], [66, 18, 10], [66, 10, 18], [18], [66, 18, 10], [10, 34, 18], [34, 10], [34, 3, 10], [34, 3], [18], [34, 3], [18], [10, 3, 34, 18]]
 
 def Q9_27 : List (List ℕ) := [[2,104,109,169,274,476,577], [2,104,110,135,274,476,577], [2,104,111,135,274,395,476,511,577], [2,104,111,135,274,476,511,577], [2,104,111,135,274,476,600], [2,104,111,135,338,476,577], [2,104,111,159,274,395,476,577], [2,104,111,169,274,476,577], [2,104,111,274,323,476,577], [2,104,111,274,378,476,577], [2,104,111,274,395,476,485,577], [2,104,111,274,476,525,577], [2,104,114,120,274,476,577], [2,104,114,135,274,476,577], [2,104,114,184,274,476,577], [2,104,114,274,292,476,577], [2,104,114,274,318,476,577], [2,104,114,274,395,476,577], [2,104,114,274,476,577], [2,104,115,274,395,476,577], [2,104,116,274,395,476,577], [2,104,117,184,274,395,476,577], [2,104,119,274,395,476,577], [2,104,120,135,274,476,577], [2,104,120,274,292,476,577], [2,104,120,274,303,395,577], [2,104,120,274,395,476,511,577], [2,104,120,274,395,476,577], [2,104,120,274,395,476,600], [2,104,120,274,476,572,577]]
 
 def C9_27 : List (List ℕ) := Q9_27.map decK
 
-def M9_27 : List (List ℕ) := [[34, 10], [34, 10], [18, 1, 8], [10, 1, 34], [34, 10], [34, 3], [18, 32, 3], [34, 10], [34, 16], [34, 16], [10, 16, 3], [18, 32], [34, 6], [34, 10, 6], [34, 6], [34, 6], [34, 12, 3], [34, 6], [18, 4], [34, 4], [34, 4], [34, 18], [34, 16], [34, 10], [34, 16], [18, 32], [6, 1, 16], [34, 16], [34, 24, 3], [18, 32]]
+def M9_27 : List (List ℕ) := [[34, 10], [34, 10], [18, 1, 8], [10, 1, 34, 18], [34, 10], [34, 3], [18, 32, 3], [34, 10], [34, 16], [34, 16], [10, 16, 3], [18, 32], [34, 6], [34, 10, 6], [34, 6], [34, 6], [34, 12, 3, 6], [34, 6], [18, 6], [34, 4], [34, 4], [34, 18], [34, 16], [34, 10], [34, 16], [18, 32], [6, 1, 16], [34, 16], [34, 24, 3], [18, 32]]
 
 def Q9_28 : List (List ℕ) := [[2,104,121,129,135,274,476,577], [2,104,121,135,274,476,577], [2,104,122,129,135,274,476,577], [2,104,122,135,223,274,476,577], [2,104,122,135,230,274,476,577], [2,104,122,135,257,274,577], [2,104,122,135,274,318,476,577], [2,104,122,135,274,338,476,577], [2,104,122,135,274,476,511,577], [2,104,122,135,274,476,525,577], [2,104,122,135,274,476,577], [2,104,122,135,274,476,600], [2,104,122,135,274,525,577], [2,104,122,274,476,525,577], [2,104,126,135,184,274,476,511,577], [2,104,126,135,184,274,476,577], [2,104,126,135,274,395,476,511,577], [2,104,126,135,274,395,476,577], [2,104,126,135,274,476,511,577], [2,104,126,135,274,476,577], [2,104,126,184,274,395,476,511,577], [2,104,126,184,274,395,476,577], [2,104,127,135,274,476,577], [2,104,129,135,154,274,476,577], [2,104,129,135,184,274,476,511,577], [2,104,129,135,257,274,476,577], [2,104,129,135,274,365,476,577], [2,104,129,135,274,395,476,511,577], [2,104,129,135,274,463,476,577], [2,104,129,135,274,476,511,577]]
 
 def C9_28 : List (List ℕ) := Q9_28.map decK
 
-def M9_28 : List (List ℕ) := [[34, 130], [10, 3, 18], [18, 66, 34], [24, 34, 112], [10, 64], [10, 18], [10, 66, 3], [3, 10], [10, 1, 18], [18], [10, 3, 18], [10, 3], [10, 4], [34, 16], [34], [34, 8], [18], [18, 8], [32], [18, 8], [64], [18, 32], [34, 10, 3], [10, 66, 34], [34], [66, 10], [10, 66, 18], [18], [66, 18, 130], [18]]
+def M9_28 : List (List ℕ) := [[34, 130], [10, 3, 18], [18, 66, 34], [24, 34, 112, 10], [10, 64], [10, 18], [10, 66, 3], [3, 10], [10, 1, 18], [18], [10, 3, 18], [10, 3], [10, 4], [34, 16], [34], [34, 8], [18], [18, 8], [8, 34, 18], [18, 10, 34], [64], [18, 32], [34, 10, 3], [10, 66, 34], [34], [66, 10], [10, 66, 18], [18], [66, 18, 130, 10], [18, 8, 34, 4]]
 
 def Q9_29 : List (List ℕ) := [[2,104,129,135,274,476,577], [2,104,129,135,274,476,600], [2,104,129,135,274,476,606], [2,104,129,135,274,476,616], [2,104,129,184,274,395,476,511,577], [2,104,129,274,338,476,577], [2,104,129,274,476,525,577], [2,104,129,274,476,577,606], [2,104,130,135,274,476,577], [2,104,130,135,274,476,600], [2,104,130,175,274,476,577], [2,104,130,175,274,476,600], [2,104,130,184,274,476,577], [2,104,130,184,274,476,600], [2,104,130,274,386,476,577], [2,104,130,274,386,476,600], [2,104,130,274,395,476,577], [2,104,130,274,395,476,600], [2,104,130,274,476,577], [2,104,130,274,476,577,600], [2,104,130,274,476,600], [2,104,131,135,274,476,577], [2,104,133,135,274,476,577], [2,104,135,145,274,476,577], [2,104,135,150,274,476,577], [2,104,135,153,274,476,577], [2,104,135,154,169,274,476,577], [2,104,135,154,230,274,476,577], [2,104,135,154,239,274,476,577], [2,104,135,154,257,274,577]]
 
 def C9_29 : List (List ℕ) := Q9_29.map decK
 
-def M9_29 : List (List ℕ) := [[34, 10], [34, 3, 10], [34], [34], [18], [34, 3], [18], [18, 4], [34, 10, 6], [34, 3, 10], [34, 6], [6, 34], [34, 6], [6, 34], [34, 6], [6, 34], [34, 6], [6, 34], [18, 4], [6, 18, 17], [6, 18], [34, 10], [34, 10], [34, 6], [34, 6], [6, 3, 34], [34, 18, 10], [66, 6], [6, 1, 20], [6, 3, 18]]
+def M9_29 : List (List ℕ) := [[34, 10], [34, 3, 10], [34], [34], [18], [34, 3], [18], [18, 4], [34, 10, 6], [34, 3, 10, 6], [34, 6], [6, 34], [34, 6], [6, 34], [34, 6], [6, 34], [34, 6], [6, 34], [18, 6], [6, 18, 17], [18, 6], [34, 10], [34, 10], [34, 6], [34, 6], [6, 3, 34, 18], [34, 18, 10], [66, 6], [6, 1, 20, 34], [6, 3, 18]]
 
 def Q9_30 : List (List ℕ) := [[2,104,135,154,274,318,476,577], [2,104,135,154,274,338,476,577], [2,104,135,154,274,476,511,577], [2,104,135,154,274,476,525,577], [2,104,135,154,274,476,600], [2,104,135,154,274,525,577], [2,104,135,159,184,274,476,577], [2,104,135,159,274,395,476,511,577], [2,104,135,159,274,395,476,577], [2,104,135,159,274,476,511,577], [2,104,135,159,274,476,577], [2,104,135,160,274,476,577], [2,104,135,169,274,476,577], [2,104,135,173,274,395,476,511,577], [2,104,135,173,274,476,511,577], [2,104,135,173,274,476,600], [2,104,135,173,274,476,606], [2,104,135,173,274,476,616], [2,104,135,175,274,476,577], [2,104,135,175,274,476,600], [2,104,135,176,274,476,577], [2,104,135,178,274,476,577], [2,104,135,181,274,476,577], [2,104,135,184,219,274,577], [2,104,135,184,223,274,395,476,577], [2,104,135,184,223,274,476,577], [2,104,135,184,230,274,476,511,577], [2,104,135,184,235,274,577], [2,104,135,184,239,274,395,476,577], [2,104,135,184,239,274,476,577]]
 
 def C9_30 : List (List ℕ) := Q9_30.map decK
 
-def M9_30 : List (List ℕ) := [[6, 66, 3], [66, 6, 3], [6, 1, 18], [34, 18], [6, 3, 34], [10, 6], [6, 34], [18, 1, 4], [18, 66, 4], [4, 1, 18], [18, 4], [34, 6], [50, 6], [18, 1, 4], [6, 1, 18], [34, 6], [34, 4], [34, 4], [34, 6], [34, 6], [34, 6], [34, 6], [34, 6], [18, 6], [34, 4, 64], [6, 1, 34], [68, 2], [18, 6], [34, 4], [6, 1, 34]]
+def M9_30 : List (List ℕ) := [[6, 66, 3], [66, 6, 3], [6, 1, 18], [34, 18], [6, 3, 34], [10, 6], [6, 34], [18, 1, 4], [18, 66, 4], [4, 1, 18], [6, 18, 34], [34, 6], [50, 6], [18, 1, 4], [6, 1, 18], [34, 6], [34, 4], [34, 4], [34, 6], [34, 6], [34, 6], [34, 6], [34, 6], [18, 6], [34, 4, 64], [6, 1, 34], [68, 2], [18, 6], [34, 4], [6, 1, 34]]
 
 def Q9_31 : List (List ℕ) := [[2,104,135,184,253,274,476,511,577], [2,104,135,184,257,338,476,577], [2,104,135,184,265,476,577], [2,104,135,184,265,476,600], [2,104,135,184,274,303,577], [2,104,135,184,274,308,395,476,577], [2,104,135,184,274,308,476,577], [2,104,135,184,274,327,577], [2,104,135,184,274,338,476,511,577], [2,104,135,184,274,339,577], [2,104,135,184,274,370,476,511,577], [2,104,135,184,274,370,476,577], [2,104,135,184,274,384,476,511,577], [2,104,135,184,274,395,412,476,577], [2,104,135,184,274,395,476,497,577], [2,104,135,184,274,395,476,511,600], [2,104,135,184,274,408,577], [2,104,135,184,274,412,476,577], [2,104,135,184,274,422,476,511,577], [2,104,135,184,274,441,577], [2,104,135,184,274,454,476,511,577], [2,104,135,184,274,464,577], [2,104,135,184,274,464,600], [2,104,135,184,274,476,481,577], [2,104,135,184,274,476,485,577], [2,104,135,184,274,476,493,577], [2,104,135,184,274,476,496,577], [2,104,135,184,274,476,497,577], [2,104,135,184,274,476,506,577], [2,104,135,184,274,476,511,525,577]]
 
 def C9_31 : List (List ℕ) := Q9_31.map decK
 
-def M9_31 : List (List ℕ) := [[34, 1, 4], [18], [34, 6], [6, 34], [34, 6], [18, 32, 4], [6, 1, 36], [34, 6], [6], [34, 6], [18, 1, 4], [18, 66, 4], [18, 1, 4], [18, 4], [18, 4], [64, 4], [34, 6], [6, 1, 18], [18, 4], [34, 6], [18, 4], [34, 6], [34, 6], [18, 34, 4], [6, 18], [18, 34, 4], [6, 1], [6, 1, 18], [6, 1], [18, 32, 4]]
+def M9_31 : List (List ℕ) := [[34, 1, 4], [18], [34, 6], [6, 34], [34, 6], [18, 32, 4], [6, 1, 36, 18], [34, 6], [6], [34, 6], [18, 1, 4], [18, 66, 4], [18, 1, 4], [18, 4], [18, 4], [64, 4], [34, 6], [6, 1, 18], [18, 4], [34, 6], [18, 4], [34, 6], [34, 6], [18, 34, 4], [6, 18], [18, 34, 4], [6, 1], [6, 1, 18], [6, 1], [18, 32, 4]]
 
 def Q9_32 : List (List ℕ) := [[2,104,135,184,274,476,511,549,577], [2,104,135,184,274,476,511,572,577], [2,104,135,184,274,476,511,574,577], [2,104,135,184,274,476,511,600], [2,104,135,184,274,476,577], [2,104,135,184,274,476,581], [2,104,135,184,274,476,584], [2,104,135,184,274,476,587], [2,104,135,184,274,476,592], [2,104,135,184,274,476,595], [2,104,135,184,274,476,614], [2,104,135,184,282,476,577], [2,104,135,184,312,476,577], [2,104,135,185,274,476,577], [2,104,135,186,274,476,577], [2,104,135,190,274,476,577], [2,104,135,193,274,476,577], [2,104,135,201,274,476,577], [2,104,135,210,274,476,577], [2,104,135,217,274,476,577], [2,104,135,219,230,274,476,577], [2,104,135,219,230,274,577], [2,104,135,219,274,395,577], [2,104,135,219,274,476,577], [2,104,135,219,274,577], [2,104,135,223,274,395,476,577], [2,104,135,223,274,476,577], [2,104,135,225,274,476,577], [2,104,135,227,274,476,577], [2,104,135,228,274,476,577]]
 
 def C9_32 : List (List ℕ) := Q9_32.map decK
 
-def M9_32 : List (List ℕ) := [[32, 4], [18, 32, 4], [18, 4], [5, 34], [34, 6], [34, 6], [34, 6], [34, 6], [34, 6], [6, 34], [34, 6], [34, 3], [6, 34], [34, 6], [34, 6], [34, 33, 3], [34, 20, 3], [34, 3, 10], [6, 34], [34, 6], [10, 1, 66], [10, 9], [10, 6], [6, 3, 34], [10, 4], [6, 1, 18], [6, 1, 18], [34, 3, 10], [34, 6], [34, 33, 3]]
+def M9_32 : List (List ℕ) := [[32, 4], [18, 32, 4], [18, 4], [5, 34], [34, 6], [34, 6], [34, 6], [34, 6], [34, 6], [6, 34], [34, 6], [34, 3], [6, 34], [34, 6], [34, 6], [34, 33, 3, 6], [34, 20, 3, 6], [34, 3, 10, 6], [6, 34], [34, 6], [10, 1, 66], [10, 9], [10, 6], [6, 3, 34, 10], [10, 6], [6, 1, 18], [6, 34, 12], [34, 3, 10, 6], [34, 6], [34, 33, 3, 6]]
 
 def Q9_33 : List (List ℕ) := [[2,104,135,229,274,476,577], [2,104,135,230,257,274,476,577], [2,104,135,230,274,365,476,577], [2,104,135,230,274,395,476,511,577], [2,104,135,230,274,463,476,577], [2,104,135,230,274,476,511,577], [2,104,135,230,274,476,577], [2,104,135,230,274,476,600], [2,104,135,233,274,476,577], [2,104,135,235,249,274,577], [2,104,135,235,274,395,577], [2,104,135,235,274,476,577], [2,104,135,235,274,577], [2,104,135,239,274,395,476,577], [2,104,135,239,274,476,577], [2,104,135,242,274,476,577], [2,104,135,246,274,476,577], [2,104,135,247,274,476,577], [2,104,135,248,274,476,577], [2,104,135,249,274,395,476,511,577], [2,104,135,249,274,476,511,577], [2,104,135,249,274,476,577], [2,104,135,249,274,476,600], [2,104,135,250,274,476,577], [2,104,135,252,274,476,577], [2,104,135,253,274,476,511,577], [2,104,135,253,274,476,600], [2,104,135,253,338,476,577], [2,104,135,254,274,476,577], [2,104,135,255,274,476,577]]
 
 def C9_33 : List (List ℕ) := Q9_33.map decK
 
-def M9_33 : List (List ℕ) := [[34, 6], [66, 6], [66, 6], [68, 2], [6, 66], [18, 4], [34, 33, 3], [34, 3, 33], [34, 6], [10, 4], [10, 6], [6, 3, 34], [10, 4], [6, 1, 18], [36, 3, 18], [6, 34], [34, 6], [34, 6, 33], [34, 6], [18, 4], [6, 1, 18], [6, 34], [6, 34], [6, 3, 34], [34, 6], [6, 1, 34], [34, 6], [34, 3], [34, 6], [34, 6]]
+def M9_33 : List (List ℕ) := [[34, 6], [66, 6], [66, 6], [68, 2], [6, 66], [34, 4], [34, 33, 3, 6], [34, 3, 33, 6], [34, 6], [10, 4], [10, 6], [6, 3, 34, 18, 10], [10, 6], [6, 1, 18], [6, 34, 36], [6, 34], [34, 6], [34, 6, 33], [34, 6], [18, 4], [6, 1, 18], [6, 34], [6, 34], [6, 3, 34, 18], [34, 6], [6, 1, 34, 18], [34, 6], [34, 3], [34, 6], [34, 6]]
 
 def Q9_34 : List (List ℕ) := [[2,104,135,256,274,476,577], [2,104,135,257,274,308,476,577], [2,104,135,257,274,318,476,577], [2,104,135,257,274,331,476,577], [2,104,135,257,274,338,476,577], [2,104,135,257,274,365,577], [2,104,135,257,274,476,511,577], [2,104,135,257,274,476,525,577], [2,104,135,257,274,476,600], [2,104,135,257,274,476,614], [2,104,135,257,274,555,577], [2,104,135,257,338,395,476,577], [2,104,135,257,338,476,577], [2,104,135,257,476,555,577], [2,104,135,259,274,476,511,577], [2,104,135,259,274,476,577], [2,104,135,260,274,476,577], [2,104,135,261,274,476,577], [2,104,135,263,274,476,577], [2,104,135,264,274,476,511,577], [2,104,135,264,274,476,600], [2,104,135,264,274,476,616], [2,104,135,264,338,476,577], [2,104,135,264,476,555,577], [2,104,135,264,476,577,616], [2,104,135,265,274,476,577], [2,104,135,265,274,476,600], [2,104,135,265,395,476,577], [2,104,135,265,395,476,600], [2,104,135,265,476,577]]
 
 def C9_34 : List (List ℕ) := Q9_34.map decK
 
-def M9_34 : List (List ℕ) := [[6, 3, 34], [6, 1, 36], [6, 66, 3], [66, 34, 6], [66, 6], [6, 3, 10], [5, 2], [34], [6, 3, 34], [6, 3, 34], [10, 6], [10], [2], [6, 3], [6, 1], [6, 3, 34], [34, 6], [34, 6], [34, 6], [6, 1, 34], [34, 6], [34, 4], [34, 3], [18, 6], [18, 4], [34, 6], [34, 6], [34, 6], [6, 34], [18, 4]]
+def M9_34 : List (List ℕ) := [[6, 3, 34], [6, 1, 36], [6, 66, 3], [66, 34, 6], [66, 6], [6, 3, 10], [5, 2], [34], [6, 3, 34], [6, 3, 34], [10, 6], [10], [10], [6, 3], [6, 1], [6, 3, 34], [34, 6], [34, 6], [34, 6], [6, 1, 34], [34, 6], [34, 4], [34, 3], [18, 6], [18, 4], [34, 6], [34, 6], [34, 6], [6, 34], [18, 6]]
 
 def Q9_35 : List (List ℕ) := [[2,104,135,265,476,577,600], [2,104,135,265,476,600], [2,104,135,266,274,476,577], [2,104,135,267,274,476,577], [2,104,135,270,274,476,577], [2,104,135,272,274,476,577], [2,104,135,274,282,476,577], [2,104,135,274,288,476,577], [2,104,135,274,292,476,577], [2,104,135,274,295,476,577], [2,104,135,274,301,476,577], [2,104,135,274,303,318,476,577], [2,104,135,274,303,318,577], [2,104,135,274,303,395,577], [2,104,135,274,303,476,577], [2,104,135,274,303,577], [2,104,135,274,308,395,476,577], [2,104,135,274,308,476,577], [2,104,135,274,312,476,577], [2,104,135,274,315,476,577], [2,104,135,274,316,476,577], [2,104,135,274,317,476,577], [2,104,135,274,318,365,476,577], [2,104,135,274,318,463,476,577], [2,104,135,274,318,476,511,577], [2,104,135,274,318,476,600], [2,104,135,274,323,476,577], [2,104,135,274,326,476,577], [2,104,135,274,327,338,476,577], [2,104,135,274,327,338,577]]
 
 def C9_35 : List (List ℕ) := Q9_35.map decK
 
-def M9_35 : List (List ℕ) := [[18, 6, 17], [18, 6], [34, 6], [34, 6], [34, 6], [34, 6], [34, 3, 6], [34, 6, 3], [34, 6], [34, 20, 3], [34, 6, 3], [6, 66, 18], [18, 36], [18, 6], [6, 3, 34], [18, 4], [6, 1, 20], [6, 1, 20], [34, 6], [34, 6], [34, 20, 33], [34, 6], [6, 66, 3], [6, 66, 3], [6, 1, 20], [34, 12, 3], [34, 6], [34, 6], [18, 66], [18]]
+def M9_35 : List (List ℕ) := [[18, 6, 17], [18, 6], [34, 6], [34, 6], [34, 6], [34, 6], [34, 3, 6], [34, 6, 3], [34, 6], [34, 20, 3, 6], [34, 6, 3], [6, 66, 18, 3], [18, 36], [18, 6], [6, 3, 34, 18], [18, 6], [6, 1, 20, 10], [6, 20, 34], [34, 6], [34, 6], [34, 20, 33, 3, 6], [34, 6], [6, 66, 3], [6, 66, 3], [6, 1, 20, 34], [34, 12, 3, 6], [34, 6], [34, 6], [18, 66], [18]]
 
 def Q9_36 : List (List ℕ) := [[2,104,135,274,327,395,577], [2,104,135,274,327,476,577], [2,104,135,274,327,577], [2,104,135,274,331,476,577], [2,104,135,274,333,476,577], [2,104,135,274,335,476,577], [2,104,135,274,336,476,577], [2,104,135,274,337,476,577], [2,104,135,274,338,365,476,577], [2,104,135,274,338,395,476,511,577], [2,104,135,274,338,463,476,577], [2,104,135,274,338,476,511,577], [2,104,135,274,338,476,577], [2,104,135,274,338,476,600], [2,104,135,274,339,352,577], [2,104,135,274,339,395,577], [2,104,135,274,339,476,577], [2,104,135,274,339,577], [2,104,135,274,344,476,577], [2,104,135,274,346,476,577], [2,104,135,274,349,476,577], [2,104,135,274,350,476,577], [2,104,135,274,351,476,577], [2,104,135,274,352,395,476,511,577], [2,104,135,274,352,476,511,577], [2,104,135,274,352,476,577], [2,104,135,274,352,476,600], [2,104,135,274,359,476,577], [2,104,135,274,363,476,577], [2,104,135,274,364,476,577]]
 
 def C9_36 : List (List ℕ) := Q9_36.map decK
 
-def M9_36 : List (List ℕ) := [[18, 6], [6, 3, 34], [18, 4], [34, 3, 6], [34, 6], [34, 6], [34, 6], [34, 6], [66, 6, 3], [6], [66, 6], [10], [34, 3, 6], [34, 3, 33], [18, 4], [18, 6], [6, 3, 34], [18, 4], [6, 34], [34, 6], [34, 6], [34, 6], [34, 6], [10, 4], [6, 1, 10], [6, 34], [6, 34, 33], [6, 34], [6, 34], [6, 3, 34]]
+def M9_36 : List (List ℕ) := [[18, 6], [6, 3, 34, 18], [18, 6], [34, 3, 6], [34, 6], [34, 6], [34, 6], [34, 6], [66, 6, 3], [6], [66, 6], [6, 34], [34, 3, 6], [34, 3, 33, 6], [18, 4], [18, 6], [6, 3, 34, 18, 10], [18, 6], [6, 34], [34, 6], [34, 6], [34, 6], [34, 6], [10, 4], [6, 1, 10], [6, 34], [6, 34, 33], [6, 34], [6, 34], [6, 3, 34, 10]]
 
 def Q9_37 : List (List ℕ) := [[2,104,135,274,365,378,476,577], [2,104,135,274,365,412,476,577], [2,104,135,274,365,476,511,577], [2,104,135,274,365,476,525,577], [2,104,135,274,365,476,600], [2,104,135,274,365,525,577], [2,104,135,274,370,395,476,577], [2,104,135,274,370,476,511,577], [2,104,135,274,370,476,577], [2,104,135,274,378,476,577], [2,104,135,274,381,476,577], [2,104,135,274,384,476,511,577], [2,104,135,274,384,476,600], [2,104,135,274,384,476,606], [2,104,135,274,384,476,616], [2,104,135,274,386,476,577], [2,104,135,274,386,476,600], [2,104,135,274,387,476,577], [2,104,135,274,389,476,577], [2,104,135,274,392,476,577], [2,104,135,274,395,408,577], [2,104,135,274,395,412,476,577], [2,104,135,274,395,441,577], [2,104,135,274,395,464,577], [2,104,135,274,395,464,600], [2,104,135,274,395,476,481,577], [2,104,135,274,395,476,485,577], [2,104,135,274,395,476,493,577], [2,104,135,274,395,476,496,577], [2,104,135,274,395,476,497,577]]
 
 def C9_37 : List (List ℕ) := Q9_37.map decK
 
-def M9_37 : List (List ℕ) := [[34, 10, 18], [6, 1, 36], [6, 1, 10], [34, 10], [6, 3, 34], [18, 6], [6, 10], [4, 1, 10], [10, 4], [42, 6], [34, 6], [6, 1, 10], [34, 6], [34, 4], [34, 4], [34, 6], [34, 6], [34, 6], [34, 6], [34, 6], [34, 6], [6, 1, 10], [34, 6], [34, 6], [34, 6], [10, 34, 4], [10, 34, 4], [6, 10], [6, 1], [6, 1, 10]]
+def M9_37 : List (List ℕ) := [[34, 10, 18], [6, 1, 36, 10], [6, 1, 10], [34, 10], [6, 3, 34], [18, 6], [6, 10], [4, 1, 10], [6, 10, 34], [42, 6], [34, 6], [6, 1, 10], [34, 6], [34, 4], [34, 4], [34, 6], [34, 6], [34, 6], [34, 6], [34, 6], [34, 6], [6, 1, 10], [34, 6], [34, 6], [34, 6], [10, 34, 4], [10, 34, 4], [6, 10], [6, 1], [6, 1, 10]]
 
 def Q9_38 : List (List ℕ) := [[2,104,135,274,395,476,506,577], [2,104,135,274,395,476,511,525,577], [2,104,135,274,395,476,511,539,577], [2,104,135,274,395,476,511,549,577], [2,104,135,274,395,476,511,550,577], [2,104,135,274,395,476,511,600], [2,104,135,274,395,476,577], [2,104,135,274,395,476,581], [2,104,135,274,395,476,584], [2,104,135,274,395,476,587], [2,104,135,274,395,476,592], [2,104,135,274,395,476,595], [2,104,135,274,395,476,614], [2,104,135,274,399,476,577], [2,104,135,274,406,476,577], [2,104,135,274,408,422,577], [2,104,135,274,408,476,577], [2,104,135,274,408,577], [2,104,135,274,412,476,577], [2,104,135,274,417,476,577], [2,104,135,274,419,476,577], [2,104,135,274,420,476,577], [2,104,135,274,421,476,577], [2,104,135,274,422,476,511,577], [2,104,135,274,422,476,577], [2,104,135,274,422,476,600], [2,104,135,274,424,476,577], [2,104,135,274,425,476,577], [2,104,135,274,429,476,577], [2,104,135,274,431,476,577]]
 
 def C9_38 : List (List ℕ) := Q9_38.map decK
 
-def M9_38 : List (List ℕ) := [[6, 1], [10, 32, 4], [10, 32, 4], [32, 4], [10, 4], [5, 34], [34, 6], [34, 6], [34, 6], [34, 6], [34, 6], [6, 34], [34, 6], [34, 6], [6, 34], [18, 4], [6, 3, 34], [18, 4], [36, 3, 10], [6, 34], [34, 6], [34, 6, 33], [34, 6], [6, 1, 10], [6, 34], [6, 34], [34, 6], [6, 3, 34], [34, 6], [34, 6]]
+def M9_38 : List (List ℕ) := [[6, 1], [10, 32, 4], [10, 32, 4], [32, 4], [10, 4], [5, 34], [34, 6], [34, 6], [34, 6], [34, 6], [34, 6], [6, 34], [34, 6], [34, 6], [6, 34], [18, 4], [6, 3, 34, 18, 10], [18, 6], [6, 34, 36], [6, 34], [34, 6], [34, 6, 33], [34, 6], [6, 1, 10], [6, 34], [6, 34], [34, 6], [6, 3, 34, 10], [34, 6], [34, 6]]
 
 def Q9_39 : List (List ℕ) := [[2,104,135,274,432,476,577], [2,104,135,274,433,476,577], [2,104,135,274,434,476,577], [2,104,135,274,435,476,511,577], [2,104,135,274,435,476,600], [2,104,135,274,440,476,577], [2,104,135,274,441,454,577], [2,104,135,274,441,476,577], [2,104,135,274,441,577], [2,104,135,274,446,476,577], [2,104,135,274,449,476,577], [2,104,135,274,451,476,577], [2,104,135,274,452,476,577], [2,104,135,274,453,476,577], [2,104,135,274,454,476,511,577], [2,104,135,274,454,476,577], [2,104,135,274,454,476,600], [2,104,135,274,458,476,577], [2,104,135,274,462,476,577], [2,104,135,274,463,476,497,577], [2,104,135,274,463,476,511,577], [2,104,135,274,463,476,518,577], [2,104,135,274,463,476,525,577], [2,104,135,274,463,476,600], [2,104,135,274,463,476,629], [2,104,135,274,463,577,629], [2,104,135,274,464,476,577], [2,104,135,274,464,476,600], [2,104,135,274,464,577], [2,104,135,274,464,577,600]]
 
 def C9_39 : List (List ℕ) := Q9_39.map decK
 
-def M9_39 : List (List ℕ) := [[34, 6], [34, 6], [34, 6], [6, 1, 10], [6, 34], [6, 34], [18, 4], [6, 3, 34], [18, 4], [34, 6], [6, 34], [34, 6], [34, 6], [34, 6], [6, 1, 10], [6, 34], [6, 34, 33], [6, 34], [6, 34], [6, 1, 68], [6, 1, 10], [66, 10], [34, 10], [6, 3, 34], [34, 4], [34, 16], [6, 3, 34], [6, 3, 34], [18, 4], [18, 5, 6]]
+def M9_39 : List (List ℕ) := [[34, 6], [34, 6], [34, 6], [6, 1, 10], [6, 34], [6, 34], [18, 4], [6, 3, 34, 18, 10], [18, 6], [34, 6], [6, 34], [34, 6], [34, 6], [34, 6], [6, 1, 10], [6, 34], [6, 34, 33], [6, 34], [6, 34], [6, 1, 68, 10], [6, 1, 10], [66, 10], [34, 10], [6, 3, 34], [34, 4], [34, 16], [6, 3, 34, 18, 10], [6, 3, 34, 18], [18, 6], [18, 5, 6]]
 
 def Q9_40 : List (List ℕ) := [[2,104,135,274,464,600], [2,104,135,274,465,476,577], [2,104,135,274,466,476,577], [2,104,135,274,469,476,577], [2,104,135,274,473,476,577], [2,104,135,274,476,481,577], [2,104,135,274,476,485,577], [2,104,135,274,476,486,577], [2,104,135,274,476,493,577], [2,104,135,274,476,496,511,577], [2,104,135,274,476,496,577], [2,104,135,274,476,497,577], [2,104,135,274,476,506,577], [2,104,135,274,476,511,525,577], [2,104,135,274,476,511,539,577], [2,104,135,274,476,511,549,577], [2,104,135,274,476,511,550,577], [2,104,135,274,476,511,555,577], [2,104,135,274,476,511,558,577], [2,104,135,274,476,511,572,577], [2,104,135,274,476,511,574,577], [2,104,135,274,476,511,577,600], [2,104,135,274,476,511,577,606], [2,104,135,274,476,511,577,609], [2,104,135,274,476,511,577,616], [2,104,135,274,476,511,577,625], [2,104,135,274,476,511,577,629], [2,104,135,274,476,511,577,630], [2,104,135,274,476,511,600], [2,104,135,274,476,512,577]]
 
 def C9_40 : List (List ℕ) := Q9_40.map decK
 
-def M9_40 : List (List ℕ) := [[18, 4], [6, 3, 34], [6, 3, 34], [6, 3, 34], [6, 3, 34], [10, 18, 4], [6, 10], [6, 3, 18], [6, 10], [6, 1, 10], [6, 1], [6, 1, 10], [6, 1], [16, 10], [6, 1, 10], [16], [20, 1, 10], [6, 36, 1], [6, 1], [6, 1, 10], [20, 1, 10], [6, 1], [6, 1, 10], [6, 1, 10], [6, 1], [6, 1, 10], [20, 26, 1], [5, 18], [6, 18], [18, 3, 6]]
+def M9_40 : List (List ℕ) := [[18, 6], [6, 3, 34, 18, 10], [6, 3, 34, 18, 10], [6, 3, 34, 10], [6, 3, 34, 18, 10], [10, 18, 6], [6, 10, 18], [6, 3, 18], [6, 10, 18], [6, 1, 10], [6, 26], [6, 36, 18], [6, 74, 18], [10, 64, 18, 32, 4], [6, 1, 10], [18, 4], [20, 1, 10], [6, 36, 1, 18], [6, 1], [6, 1, 10], [20, 1, 10], [6, 1], [6, 1, 10], [6, 1, 10], [6, 1], [6, 1, 10], [20, 26, 1], [5, 18], [6, 18], [18, 3, 6]]
 
 def Q9_41 : List (List ℕ) := [[2,104,135,274,476,513,577], [2,104,135,274,476,516,577], [2,104,135,274,476,518,577], [2,104,135,274,476,523,577], [2,104,135,274,476,525,577], [2,104,135,274,476,525,600], [2,104,135,274,476,529,577], [2,104,135,274,476,531,577], [2,104,135,274,476,536,577], [2,104,135,274,476,539,577], [2,104,135,274,476,539,600], [2,104,135,274,476,549,577], [2,104,135,274,476,550,577], [2,104,135,274,476,551,577], [2,104,135,274,476,552,577], [2,104,135,274,476,553,577], [2,104,135,274,476,554,577], [2,104,135,274,476,555,600], [2,104,135,274,476,558,577], [2,104,135,274,476,560,577], [2,104,135,274,476,561,577], [2,104,135,274,476,562,577], [2,104,135,274,476,565,577], [2,104,135,274,476,569,577], [2,104,135,274,476,572,577], [2,104,135,274,476,572,600], [2,104,135,274,476,574,577], [2,104,135,274,476,575,577], [2,104,135,274,476,576,577], [2,104,135,274,476,577]]
 
 def C9_41 : List (List ℕ) := Q9_41.map decK
 
-def M9_41 : List (List ℕ) := [[18, 6], [26, 6], [26, 6], [18, 3], [18, 3], [18, 3, 17], [18, 6], [18, 6], [18, 6], [18, 4], [18, 5, 3], [18], [18, 4], [18, 6], [18, 6], [18, 6], [18, 6], [18, 6], [18, 4], [18], [18, 4], [18, 6], [18, 6], [18, 6], [18, 4], [18, 5, 3], [18, 4], [18, 4], [18, 4], [18, 4]]
+def M9_41 : List (List ℕ) := [[18, 6], [26, 6], [26, 6], [18, 3], [18, 3], [18, 3, 17], [18, 6], [18, 6], [18, 6], [18, 4], [18, 5, 3], [18], [18, 4], [18, 6], [18, 6], [18, 6], [18, 6], [18, 6], [18, 4], [18], [18, 4], [18, 6], [18, 6], [18, 6], [18, 4], [18, 5, 3], [18, 4], [18, 4], [18, 4], [18, 6]]
 
 def Q9_42 : List (List ℕ) := [[2,104,135,274,476,577,581], [2,104,135,274,476,577,584], [2,104,135,274,476,577,587], [2,104,135,274,476,577,592], [2,104,135,274,476,577,595], [2,104,135,274,476,577,602], [2,104,135,274,476,577,604], [2,104,135,274,476,577,605], [2,104,135,274,476,577,606], [2,104,135,274,476,577,607], [2,104,135,274,476,577,609], [2,104,135,274,476,577,610], [2,104,135,274,476,577,611], [2,104,135,274,476,577,613], [2,104,135,274,476,577,614], [2,104,135,274,476,577,620], [2,104,135,274,476,577,621], [2,104,135,274,476,577,622], [2,104,135,274,476,577,623], [2,104,135,274,476,577,625], [2,104,135,274,476,577,626], [2,104,135,274,476,577,627], [2,104,135,274,476,577,628], [2,104,135,274,476,577,630], [2,104,135,274,476,577,631], [2,104,135,274,476,577,632], [2,104,135,274,476,577,633], [2,104,135,274,476,577,634], [2,104,135,274,476,581], [2,104,135,274,476,584]]
 
 def C9_42 : List (List ℕ) := Q9_42.map decK
 
-def M9_42 : List (List ℕ) := [[18, 6], [18, 6], [18, 6], [18, 6], [6, 18], [18, 6], [18, 6], [18, 6], [18, 6], [18, 6], [18, 6], [6, 18], [6, 18], [18, 6], [26, 6], [18, 6], [18, 6], [6, 18], [18, 6], [18, 6], [6, 18], [18, 6], [6, 18], [18, 4], [18, 4], [18, 4], [18, 4], [18, 4], [18, 4], [18, 4]]
+def M9_42 : List (List ℕ) := [[18, 6], [18, 6], [18, 6], [18, 6], [6, 18], [18, 6], [18, 6], [18, 6], [18, 6], [18, 6], [18, 6], [6, 18], [6, 18], [18, 6], [26, 6], [18, 6], [18, 6], [6, 18], [18, 6], [18, 6], [6, 18], [18, 6], [6, 18], [18, 4], [18, 4], [18, 4], [18, 4], [18, 4], [18, 6], [18, 6]]
 
 def Q9_43 : List (List ℕ) := [[2,104,135,274,476,587], [2,104,135,274,476,592], [2,104,135,274,476,595], [2,104,135,274,476,600,606], [2,104,135,274,476,600,609], [2,104,135,274,476,600,610], [2,104,135,274,476,600,611], [2,104,135,274,476,600,616], [2,104,135,274,476,600,620], [2,104,135,274,476,600,625], [2,104,135,274,476,600,626], [2,104,135,274,476,600,629], [2,104,135,274,476,600,630], [2,104,135,274,476,614], [2,104,135,274,476,616,629], [2,104,135,282,395,476,577], [2,104,135,282,476,577], [2,104,135,312,395,476,577], [2,104,135,312,476,577], [2,104,135,318,338,476,577], [2,104,135,318,476,555,577], [2,104,138,184,274,476,577], [2,104,138,274,395,476,577], [2,104,138,274,406,476,577], [2,104,138,274,476,577], [2,104,139,184,274,395,476,577], [2,104,141,184,274,476,577], [2,104,141,274,395,476,577], [2,104,141,274,417,476,577], [2,104,141,274,476,577]]
 
 def C9_43 : List (List ℕ) := Q9_43.map decK
 
-def M9_43 : List (List ℕ) := [[18, 4], [18, 4], [18, 6], [18, 6, 17], [6, 18, 17], [6, 18], [6, 18], [18, 6, 17], [18, 6], [6, 18, 17], [6, 18], [18, 6, 17], [18, 6], [18, 4], [18, 6], [34, 3], [18, 3], [6, 34], [18, 6], [34, 3, 33], [18, 6, 17], [34, 6], [34, 6], [6, 34], [18, 4], [18, 32], [34, 6], [42, 6], [6, 34], [18, 4]]
+def M9_43 : List (List ℕ) := [[18, 6], [18, 6], [18, 6], [18, 6, 17], [6, 18, 17], [6, 18], [6, 18], [18, 6, 17], [18, 6], [6, 18, 17], [6, 18], [18, 6, 17], [18, 6], [18, 6], [18, 6], [34, 3], [18], [6, 34], [18, 6], [34, 3, 33], [18, 6, 17, 3], [34, 6], [34, 6], [6, 34], [18, 6], [18, 32], [34, 6], [42, 6], [6, 34], [18, 6]]
 
 def Q9_44 : List (List ℕ) := [[2,104,143,274,395,476,577], [2,104,144,274,395,476,577], [2,104,145,184,274,395,476,511,577], [2,104,145,274,395,408,577], [2,104,145,274,395,476,511,577], [2,104,145,274,395,476,577], [2,104,145,274,395,476,600], [2,104,145,274,454,476,577], [2,104,145,274,476,572,577], [2,104,147,184,274,476,577], [2,104,147,257,274,476,577], [2,104,147,274,395,476,577], [2,104,147,274,449,476,577], [2,104,147,274,476,577], [2,104,149,274,395,476,577], [2,104,150,184,274,395,476,511,577], [2,104,150,253,274,476,577], [2,104,150,274,384,476,577], [2,104,150,274,395,441,577], [2,104,150,274,395,476,511,577], [2,104,150,274,395,476,577], [2,104,150,274,395,476,600], [2,104,150,274,422,476,577], [2,104,150,274,476,572,577], [2,104,152,274,395,476,577], [2,104,154,169,274,476,577], [2,104,154,184,274,395,485,577], [2,104,154,274,378,476,577], [2,104,154,274,476,525,577], [2,104,155,184,274,395,476,577]]
 
 def C9_44 : List (List ℕ) := Q9_44.map decK
 
-def M9_44 : List (List ℕ) := [[34, 4], [34, 4], [18, 1], [34, 4], [36, 1, 10], [34, 4], [34, 6], [34, 6], [18, 4], [34, 6], [6, 3, 34], [42, 4], [6, 34], [18, 4], [34, 4], [18, 1], [34, 4], [34, 4], [34, 4], [6, 1, 10], [34, 4], [34, 6], [34, 6], [18, 4], [34, 16], [10, 3, 18], [8, 1], [34, 16], [34, 16], [18, 10]]
+def M9_44 : List (List ℕ) := [[34, 4], [34, 4], [18, 1], [34, 4], [36, 1, 10], [34, 4], [34, 6], [34, 6], [18, 4], [34, 6], [6, 3, 34], [42, 4], [6, 34], [18, 6], [34, 4], [18, 1], [34, 4], [34, 4], [34, 4], [6, 1, 10], [34, 4], [34, 6], [34, 6], [18, 4], [34, 16], [10, 3, 18], [8, 1], [34, 16], [34, 16], [18, 10]]
 
 def Q9_45 : List (List ℕ) := [[2,104,156,184,274,395,476,577], [2,104,157,184,274,395,476,577], [2,104,158,184,274,395,476,577], [2,104,159,173,274,395,476,577], [2,104,159,184,274,395,476,577], [2,104,159,184,274,395,476,600], [2,104,159,184,274,476,572,577], [2,104,159,249,274,395,476,577], [2,104,162,274,395,476,511,577], [2,104,162,274,395,476,577], [2,104,163,169,274,476,577], [2,104,165,184,274,476,577], [2,104,165,274,395,476,577], [2,104,165,274,463,476,577], [2,104,165,274,476,565,577], [2,104,165,274,476,577], [2,104,169,173,274,476,577], [2,104,169,184,274,395,476,511,577], [2,104,169,184,274,476,511,572,577], [2,104,169,184,274,476,511,577], [2,104,169,184,274,476,577], [2,104,169,184,274,476,600], [2,104,169,245,274,476,577], [2,104,169,249,274,476,577], [2,104,169,253,274,476,577], [2,104,169,257,274,476,577], [2,104,169,263,274,476,577], [2,104,169,264,274,476,577], [2,104,169,274,318,476,577], [2,104,169,274,348,476,577]]
 
 def C9_45 : List (List ℕ) := Q9_45.map decK
 
-def M9_45 : List (List ℕ) := [[18, 32], [18, 34], [18, 32], [34, 18], [18, 32], [33, 64], [18, 64], [2], [48, 1, 4], [34, 16], [34, 10], [34, 6], [42, 4], [6, 3, 34], [18, 6], [18, 4], [34, 6], [18, 1, 4], [18, 32, 4], [6, 1, 18], [34, 6], [6, 34], [34, 33, 3], [6, 34], [34, 4], [6, 3, 34], [34, 6], [34, 6], [34, 20, 3], [34, 3, 6]]
+def M9_45 : List (List ℕ) := [[18, 32], [18, 34], [18, 32], [34, 18], [18, 32], [33, 64], [18, 64], [2], [48, 1, 4], [34, 16], [34, 10], [34, 6], [42, 4], [6, 3, 34, 10], [18, 6], [18, 6], [34, 6], [18, 1, 4], [18, 32, 4], [6, 1, 18], [34, 6], [6, 34], [34, 33, 3, 6], [6, 34], [34, 4], [6, 3, 34], [34, 6], [34, 6], [34, 20, 3, 6], [34, 3, 6]]
 
 def Q9_46 : List (List ℕ) := [[2,104,169,274,352,476,577], [2,104,169,274,365,476,577], [2,104,169,274,384,476,577], [2,104,169,274,395,476,511,577], [2,104,169,274,395,476,577], [2,104,169,274,395,476,600], [2,104,169,274,422,476,577], [2,104,169,274,431,476,577], [2,104,169,274,435,476,577], [2,104,169,274,454,476,577], [2,104,169,274,463,476,577], [2,104,169,274,476,511,572,577], [2,104,169,274,476,511,577], [2,104,169,274,476,525,577], [2,104,169,274,476,539,577], [2,104,169,274,476,555,577], [2,104,169,274,476,562,577], [2,104,169,274,476,572,577], [2,104,169,274,476,572,600], [2,104,169,274,476,574,577], [2,104,169,274,476,575,577], [2,104,169,274,476,576,577], [2,104,169,274,476,577], [2,104,169,274,476,577,600], [2,104,169,274,476,577,608], [2,104,169,274,476,577,609], [2,104,169,274,476,577,616], [2,104,169,274,476,577,625], [2,104,169,274,476,577,629], [2,104,169,274,476,577,634]]
 
 def C9_46 : List (List ℕ) := Q9_46.map decK
 
-def M9_46 : List (List ℕ) := [[6, 34], [34, 4], [42, 4], [6, 1, 42], [42, 4], [34, 6], [34, 6], [34, 6], [34, 6], [34, 6], [6, 3, 34], [6, 1, 10], [20, 1, 10], [18, 3], [18, 4], [18, 6], [18, 6], [18, 4], [18, 5, 3], [18, 4], [18, 4], [18, 4], [18, 4], [18, 6, 17], [18, 6], [18, 6], [18, 6], [18, 6], [18, 6], [18, 4]]
+def M9_46 : List (List ℕ) := [[6, 34], [34, 4], [42, 4], [6, 1, 42], [42, 4], [34, 6], [34, 6], [34, 6], [34, 6], [34, 6], [6, 3, 34, 10], [6, 1, 10], [6, 18, 36], [18, 3], [18, 4], [18, 6], [18, 6], [18, 4], [18, 5, 3], [18, 4], [18, 4], [18, 4], [18, 6], [18, 6, 17], [18, 6], [18, 6], [18, 6], [18, 6], [18, 6], [18, 4]]
 
 def Q9_47 : List (List ℕ) := [[2,104,169,274,476,600], [2,104,171,184,274,395,476,511,577], [2,104,171,274,395,476,511,577], [2,104,171,274,395,476,577], [2,104,171,274,476,572,577], [2,104,172,274,395,476,577], [2,104,172,274,476,572,577], [2,104,173,274,323,476,577], [2,104,173,274,378,476,577], [2,104,173,274,387,476,577], [2,104,173,274,395,476,485,577], [2,104,173,274,476,525,577], [2,104,174,274,395,476,577], [2,104,174,274,395,476,592], [2,104,175,265,395,476,577], [2,104,175,265,395,476,600], [2,104,175,274,386,476,577], [2,104,175,274,386,476,600], [2,104,175,274,395,464,577], [2,104,175,274,395,464,600], [2,104,175,274,395,476,511,577], [2,104,175,274,395,476,511,600], [2,104,175,274,395,476,577], [2,104,175,274,395,476,584], [2,104,175,274,395,476,600], [2,104,175,274,395,476,616], [2,104,175,274,395,476,620], [2,104,175,274,476,572,577], [2,104,175,274,476,572,600], [2,104,177,274,395,476,577]]
 
 def C9_47 : List (List ℕ) := Q9_47.map decK
 
-def M9_47 : List (List ℕ) := [[18, 6], [18, 1], [36, 1, 34], [34, 4], [18, 4], [34, 4], [18, 4], [34, 16], [42, 16], [34, 16], [18, 10], [18, 32], [34, 16], [34, 16], [34, 16], [34, 18], [34, 16], [34, 18], [34, 16], [34, 16], [36, 1, 16], [17, 4], [34, 16], [34, 16], [34, 18], [34, 16], [34, 18], [18, 32], [18, 5, 3], [34, 16]]
+def M9_47 : List (List ℕ) := [[18, 6], [18, 1], [36, 1, 34, 10], [34, 4], [18, 4], [34, 4], [18, 4], [34, 16], [42, 16], [34, 16], [18, 10], [18, 32], [34, 16], [34, 16], [34, 16], [34, 18], [34, 16], [34, 18], [34, 16], [34, 16], [36, 1, 16], [17, 4], [34, 16], [34, 16], [34, 18], [34, 16], [34, 18], [18, 32], [18, 5, 3], [34, 16]]
 
 def Q9_48 : List (List ℕ) := [[2,104,177,274,395,476,600], [2,104,178,274,384,476,577], [2,104,178,274,395,476,511,577], [2,104,178,274,395,476,577], [2,104,178,274,395,476,600], [2,104,178,274,476,572,577], [2,104,179,274,395,476,577], [2,104,179,274,395,476,600], [2,104,180,274,395,476,577], [2,104,182,274,395,476,511,577], [2,104,182,274,395,476,577], [2,104,182,274,395,476,600], [2,104,183,274,395,476,577], [2,104,183,274,476,572,577], [2,104,184,187,274,476,577], [2,104,184,191,274,395,577], [2,104,184,192,274,395,476,577], [2,104,184,196,274,476,577], [2,104,184,201,274,476,577], [2,104,184,204,274,395,577], [2,104,184,211,274,395,476,577], [2,104,184,213,274,476,577], [2,104,184,215,274,476,577], [2,104,184,216,274,476,577], [2,104,184,217,235,274,577], [2,104,184,217,274,395,476,511,577], [2,104,184,217,274,476,511,577], [2,104,184,217,274,476,577], [2,104,184,217,274,476,600], [2,104,184,219,274,395,577]]
 
@@ -3384,7 +3491,7 @@ def Q9_52 : List (List ℕ) := [[2,104,184,274,360,395,577], [2,104,184,274,361,
 
 def C9_52 : List (List ℕ) := Q9_52.map decK
 
-def M9_52 : List (List ℕ) := [[18, 32], [34, 1, 4], [32, 1], [10, 34], [10, 32], [10, 6], [10, 32], [10, 6], [10, 4], [5, 64], [2], [42, 16], [10, 1, 16], [18, 1, 42], [42, 16], [34, 18], [10, 1], [48, 1, 34], [34, 16], [48, 1, 4], [34, 16], [34, 16], [6, 10], [34, 16], [34, 16], [34, 16], [34, 16], [48, 1, 4], [17, 4], [34, 16]]
+def M9_52 : List (List ℕ) := [[18, 32], [34, 1, 4], [32, 1], [10, 34], [10, 32], [10, 6], [10, 32], [10, 6], [10, 4], [5, 64], [2], [42, 16], [10, 1, 16], [18, 1, 42], [42, 16], [34, 18], [10, 1], [48, 1, 34, 10], [34, 16], [48, 1, 4], [34, 16], [34, 16], [6, 10], [34, 16], [34, 16], [34, 16], [34, 16], [48, 1, 4], [17, 4], [34, 16]]
 
 def Q9_53 : List (List ℕ) := [[2,104,184,274,386,476,592], [2,104,184,274,386,476,600], [2,104,184,274,386,476,616], [2,104,184,274,386,476,620], [2,104,184,274,387,476,511,577], [2,104,184,274,387,476,577], [2,104,184,274,387,476,600], [2,104,184,274,388,476,577], [2,104,184,274,388,476,600], [2,104,184,274,390,476,577], [2,104,184,274,390,476,600], [2,104,184,274,391,476,577], [2,104,184,274,393,476,511,577], [2,104,184,274,393,476,577], [2,104,184,274,393,476,600], [2,104,184,274,394,476,577], [2,104,184,274,395,397,476,577], [2,104,184,274,395,400,577], [2,104,184,274,395,407,577], [2,104,184,274,395,408,412,577], [2,104,184,274,395,408,511,577], [2,104,184,274,395,408,577], [2,104,184,274,395,408,600], [2,104,184,274,395,409,476,577], [2,104,184,274,395,410,476,577], [2,104,184,274,395,411,476,577], [2,104,184,274,395,412,476,577], [2,104,184,274,395,412,476,600], [2,104,184,274,395,426,476,577], [2,104,184,274,395,436,577]]
 
@@ -3426,31 +3533,31 @@ def Q9_59 : List (List ℕ) := [[2,104,184,274,476,570,600], [2,104,184,274,476,
 
 def C9_59 : List (List ℕ) := Q9_59.map decK
 
-def M9_59 : List (List ℕ) := [[18, 5, 3], [18, 32], [18, 32], [18, 32], [18, 32], [18, 96], [18, 34], [18, 34], [18, 32], [18, 32], [34, 3], [34, 18], [34, 18], [10, 32], [16, 1], [34, 16], [48, 1, 4], [34, 18], [34, 18], [34, 18], [34, 18], [18, 34], [6, 34], [34, 6], [18, 4], [34, 6], [18, 6], [34, 16], [6, 32], [34, 18]]
+def M9_59 : List (List ℕ) := [[18, 5, 3], [18, 32], [18, 32], [18, 32], [18, 32], [18, 96], [18, 34], [18, 34], [18, 32], [18, 32], [34, 3], [34, 18], [34, 18], [10, 32], [16, 1], [34, 16], [48, 1, 4], [34, 18], [34, 18], [34, 18], [34, 18], [18, 34], [6, 34], [34, 6], [18, 6], [34, 6], [18, 6], [34, 16], [6, 32], [34, 18]]
 
 def Q9_60 : List (List ℕ) := [[2,104,209,274,395,476,577], [2,104,210,274,395,476,511,577], [2,104,210,274,395,476,577], [2,104,210,274,395,476,587], [2,104,210,274,395,476,600], [2,104,210,274,406,476,577], [2,104,210,274,476,572,577], [2,104,213,242,274,476,577], [2,104,213,274,395,476,577], [2,104,213,274,476,577], [2,104,217,274,352,476,577], [2,104,217,274,476,539,577], [2,104,225,274,395,476,577], [2,104,225,274,476,577], [2,104,230,274,338,476,577], [2,104,230,274,476,525,577], [2,104,232,274,395,476,577], [2,104,235,242,274,395,577], [2,104,239,274,395,476,539,577], [2,104,241,274,395,476,577], [2,104,242,274,395,476,511,577], [2,104,242,274,395,476,577], [2,104,242,274,395,476,595], [2,104,242,274,395,476,600], [2,104,242,274,417,476,577], [2,104,242,274,476,572,577], [2,104,242,312,395,476,577], [2,104,243,274,395,476,577], [2,104,249,274,323,476,577], [2,104,249,274,378,476,577]]
 
 def C9_60 : List (List ℕ) := Q9_60.map decK
 
-def M9_60 : List (List ℕ) := [[34, 16], [48, 1, 4], [34, 18], [34, 18], [34, 18, 33], [34, 18], [18, 34], [6, 34], [34, 6], [18, 4], [34, 6], [18, 4], [34, 6], [18, 6], [34, 3, 33], [18, 17, 3], [34, 16], [6, 32], [48], [34, 16], [48, 1, 4], [34, 18], [34, 18], [34, 18, 33], [34, 18], [18, 34], [34, 18], [34, 18], [34, 18], [34, 18]]
+def M9_60 : List (List ℕ) := [[34, 16], [48, 1, 4], [34, 18], [34, 18], [34, 18, 33], [34, 18], [18, 34], [6, 34], [34, 6], [18, 6], [34, 6], [18, 4], [34, 6], [18, 6], [34, 3, 33], [18, 17, 3, 34], [34, 16], [6, 32], [48], [34, 16], [48, 1, 4], [34, 18], [34, 18], [34, 18, 33], [34, 18], [18, 34], [34, 18], [34, 18], [34, 18], [34, 18]]
 
 def Q9_61 : List (List ℕ) := [[2,104,249,274,395,476,485,577], [2,104,249,274,476,525,577], [2,104,251,274,378,476,577], [2,104,253,274,378,476,577], [2,104,253,274,476,525,577], [2,104,257,274,320,476,577], [2,104,257,274,331,476,577], [2,104,257,274,378,476,577], [2,104,257,274,476,525,577], [2,104,260,274,476,525,577], [2,104,261,274,378,476,577], [2,104,264,274,378,476,577], [2,104,264,274,476,525,577], [2,104,265,395,476,539,577], [2,104,265,395,476,539,600], [2,104,274,292,476,539,577], [2,104,274,303,362,395,577], [2,104,274,303,395,539,577], [2,104,274,308,344,395,476,577], [2,104,274,308,395,476,539,577], [2,104,274,310,395,476,577], [2,104,274,318,378,476,577], [2,104,274,318,476,525,577], [2,104,274,320,344,476,577], [2,104,274,320,395,476,577], [2,104,274,320,476,577], [2,104,274,323,476,539,577], [2,104,274,325,395,476,577], [2,104,274,331,395,476,577], [2,104,274,331,476,577]]
 
 def C9_61 : List (List ℕ) := Q9_61.map decK
 
-def M9_61 : List (List ℕ) := [[2], [34, 18], [34, 18], [34, 18], [18, 32], [18, 3, 34], [18, 3], [18, 3, 34], [34], [18, 34], [34, 18], [34, 18], [18, 34], [18, 32], [18, 9, 3], [18, 32], [10, 32], [10, 32], [33, 18, 40], [17, 66, 72], [34, 10], [34, 24, 3], [18, 40, 17], [10, 34], [34, 10], [18, 8], [18, 8], [34, 16], [34, 10], [18, 10]]
+def M9_61 : List (List ℕ) := [[2], [34, 18], [34, 18], [34, 18], [18, 32], [18, 3, 34], [18, 3], [18, 3, 34], [34], [18, 34], [34, 18], [34, 18], [18, 34], [18, 32], [18, 9, 3], [18, 32], [10, 32], [10, 32], [33, 18, 40], [17, 66, 72], [34, 10], [34, 24, 3, 18], [18, 40, 17, 3, 34], [10, 34], [34, 10], [18, 10], [18, 8], [34, 16], [34, 10], [18, 10]]
 
 def Q9_62 : List (List ℕ) := [[2,104,274,338,476,525,577], [2,104,274,339,344,395,577], [2,104,274,343,395,476,577], [2,104,274,344,395,476,511,577], [2,104,274,344,395,476,577], [2,104,274,344,395,476,600], [2,104,274,344,395,476,614], [2,104,274,344,449,476,577], [2,104,274,344,476,572,577], [2,104,274,345,395,476,511,577], [2,104,274,345,395,476,577], [2,104,274,352,378,476,577], [2,104,274,352,476,525,577], [2,104,274,362,395,476,577], [2,104,274,365,378,476,577], [2,104,274,365,476,525,577], [2,104,274,370,395,476,539,577], [2,104,274,372,378,476,577], [2,104,274,374,395,476,577], [2,104,274,374,463,476,577], [2,104,274,374,476,531,577], [2,104,274,374,476,577], [2,104,274,378,384,476,577], [2,104,274,378,395,476,511,539,577], [2,104,274,378,395,476,511,577], [2,104,274,378,395,476,577], [2,104,274,378,395,476,600], [2,104,274,378,415,476,577], [2,104,274,378,422,476,577], [2,104,274,378,429,476,577]]
 
 def C9_62 : List (List ℕ) := Q9_62.map decK
 
-def M9_62 : List (List ℕ) := [[18, 3, 34], [10, 32], [34, 16], [48, 1, 8], [34, 18], [34, 18, 33], [34, 18], [34, 18], [18, 34], [48, 1, 8], [34, 18], [34, 18], [34, 18], [34, 18], [18, 3, 6], [34, 16], [6, 64], [34, 18], [34, 10], [10, 3, 34], [18, 10], [18, 8], [34, 10], [6, 32, 8], [10, 1, 6], [34, 10], [10, 34], [34, 33, 3], [10, 34], [34, 10]]
+def M9_62 : List (List ℕ) := [[18, 3, 34], [10, 32], [34, 16], [48, 1, 8], [34, 18], [34, 18, 33], [34, 18], [34, 18], [18, 34], [48, 1, 8], [34, 18], [34, 18], [34, 18], [34, 18], [18, 3, 6], [34, 16], [6, 64], [34, 18], [34, 10], [10, 3, 34, 6], [18, 10], [18, 10], [34, 10], [6, 32, 8], [10, 1, 6], [34, 10], [10, 34], [34, 33, 3, 10], [10, 34], [34, 10]]
 
 def Q9_63 : List (List ℕ) := [[2,104,274,378,435,476,577], [2,104,274,378,447,476,577], [2,104,274,378,454,476,577], [2,104,274,378,463,476,577], [2,104,274,378,476,511,539,577], [2,104,274,378,476,511,577], [2,104,274,378,476,525,577], [2,104,274,378,476,529,577], [2,104,274,378,476,539,577], [2,104,274,378,476,539,600], [2,104,274,378,476,550,577], [2,104,274,378,476,555,577], [2,104,274,378,476,561,577], [2,104,274,378,476,572,577], [2,104,274,378,476,575,577], [2,104,274,378,476,577], [2,104,274,378,476,577,600], [2,104,274,378,476,577,609], [2,104,274,378,476,577,616], [2,104,274,378,476,577,624], [2,104,274,378,476,577,625], [2,104,274,378,476,577,629], [2,104,274,378,476,577,632], [2,104,274,378,476,600], [2,104,274,380,476,539,577], [2,104,274,383,476,539,577], [2,104,274,384,476,525,577], [2,104,274,386,476,539,577], [2,104,274,386,476,539,600], [2,104,274,387,476,539,577]]
 
 def C9_63 : List (List ℕ) := Q9_63.map decK
 
-def M9_63 : List (List ℕ) := [[34, 10], [34, 3, 10], [10, 34], [10, 3, 34], [10, 1, 6], [24, 1, 6], [18, 3], [18, 10], [18, 8], [18, 9, 3], [18, 8], [18, 10], [18, 8], [18, 8], [18, 8], [18, 8], [18, 10, 17], [18, 10], [18, 10], [18, 10], [18, 10], [18, 10], [18, 8], [18, 10], [18, 8], [18, 8], [18, 32], [18, 32], [18, 9, 3], [18, 32]]
+def M9_63 : List (List ℕ) := [[34, 10], [34, 3, 10], [10, 34], [10, 3, 34, 6], [10, 1, 6], [10, 18, 40], [18, 3], [18, 10], [18, 8], [18, 9, 3], [18, 8], [18, 10], [18, 8], [18, 8], [18, 8], [18, 10], [18, 10, 17], [18, 10], [18, 10], [18, 10], [18, 10], [18, 10], [18, 8], [18, 10], [18, 8], [18, 8], [18, 32], [18, 32], [18, 9, 3], [18, 32]]
 
 def Q9_64 : List (List ℕ) := [[2,104,274,394,476,539,577], [2,104,274,395,408,438,577], [2,104,274,395,408,539,577], [2,104,274,395,412,429,476,577], [2,104,274,395,412,476,539,577], [2,104,274,395,414,476,577], [2,104,274,395,428,476,577], [2,104,274,395,429,476,511,577], [2,104,274,395,429,476,577], [2,104,274,395,429,476,600], [2,104,274,395,438,476,577], [2,104,274,395,441,460,577], [2,104,274,395,441,539,577], [2,104,274,395,445,476,577], [2,104,274,395,460,476,577], [2,104,274,395,464,532,577], [2,104,274,395,464,532,600], [2,104,274,395,464,539,577], [2,104,274,395,464,539,600], [2,104,274,395,476,485,539,577], [2,104,274,395,476,493,539,577], [2,104,274,395,476,496,539,577], [2,104,274,395,476,497,531,577], [2,104,274,395,476,497,539,577], [2,104,274,395,476,506,539,577], [2,104,274,395,476,511,525,577], [2,104,274,395,476,511,531,577], [2,104,274,395,476,511,539,600], [2,104,274,395,476,515,577], [2,104,274,395,476,518,577]]
 
@@ -3468,9 +3575,9 @@ def Q9_66 : List (List ℕ) := [[2,104,274,449,476,539,577], [2,104,274,454,476,
 
 def C9_66 : List (List ℕ) := Q9_66.map decK
 
-def M9_66 : List (List ℕ) := [[18, 34], [34, 18], [34, 3], [34], [34, 6], [66, 1, 32], [10, 34], [10, 16], [18, 8], [10, 9], [10, 18], [10], [18, 8], [18, 8], [18, 10, 9], [10, 18], [18, 10], [10, 18], [18, 10], [10, 18], [10, 16], [18, 9, 3], [10, 32], [10, 32], [10, 32], [10, 33, 17], [18, 34]]
+def M9_66 : List (List ℕ) := [[18, 34], [34, 18], [34, 3], [34], [34, 10, 48], [66, 1, 32], [10, 34], [10, 18], [18, 8], [10, 9], [10, 18], [10], [18, 8], [10, 18], [18, 10, 9], [10, 18], [18, 10], [10, 18], [18, 10], [10, 18], [10, 16], [10, 18], [10, 32], [10, 32], [10, 32], [10, 33, 17, 3], [18, 34]]
 
-def V9 : List (List ℕ) := C9_0 ++ (C9_1 ++ (C9_2 ++ (C9_3 ++ (C9_4 ++ (C9_5 ++ (C9_6 ++ (C9_7 ++ (C9_8 ++ (C9_9 ++ (C9_10 ++ (C9_11 ++ (C9_12 ++ (C9_13 ++ (C9_14 ++ (C9_15 ++ (C9_16 ++ (C9_17 ++ (C9_18 ++ (C9_19 ++ (C9_20 ++ (C9_21 ++ (C9_22 ++ (C9_23 ++ (C9_24 ++ (C9_25 ++ (C9_26 ++ (C9_27 ++ (C9_28 ++ (C9_29 ++ (C9_30 ++ (C9_31 ++ (C9_32 ++ (C9_33 ++ (C9_34 ++ (C9_35 ++ (C9_36 ++ (C9_37 ++ (C9_38 ++ (C9_39 ++ (C9_40 ++ (C9_41 ++ (C9_42 ++ (C9_43 ++ (C9_44 ++ (C9_45 ++ (C9_46 ++ (C9_47 ++ (C9_48 ++ (C9_49 ++ (C9_50 ++ (C9_51 ++ (C9_52 ++ (C9_53 ++ (C9_54 ++ (C9_55 ++ (C9_56 ++ (C9_57 ++ (C9_58 ++ (C9_59 ++ (C9_60 ++ (C9_61 ++ (C9_62 ++ (C9_63 ++ (C9_64 ++ (C9_65 ++ (C9_66))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+def W9 : List (List ℕ × List (List ℕ)) := [(decK [2,8,104,129,184,274,476,577], C9_0), (decK [2,8,104,135,274,463,476,577], C9_1), (decK [2,8,104,184,282,395,476,577], C9_2), (decK [2,19,63,104,135,274,395,476,577], C9_3), (decK [2,19,104,135,274,365,476,577], C9_4), (decK [2,19,104,169,274,476,572,577], C9_5), (decK [2,19,104,184,274,395,464,577], C9_6), (decK [2,19,104,274,378,476,577], C9_7), (decK [2,23,104,169,274,476,577], C9_8), (decK [2,35,104,184,274,395,476,577], C9_9), (decK [2,43,104,135,274,384,476,577], C9_10), (decK [2,47,104,135,249,274,476,577], C9_11), (decK [2,47,104,135,274,476,600], C9_12), (decK [2,47,104,184,274,386,476,577], C9_13), (decK [2,47,104,184,312,395,476,577], C9_14), (decK [2,54,104,135,274,476,577], C9_15), (decK [2,63,81,104,135,274,476,577], C9_16), (decK [2,63,104,184,265,395,476,600], C9_17), (decK [2,68,104,274,395,476,539,577], C9_18), (decK [2,71,274,395,476,511,539,577], C9_19), (decK [2,78,104,184,274,476,572,599], C9_20), (decK [2,81,104,135,274,338,476,577], C9_21), (decK [2,81,104,178,274,395,476,577], C9_22), (decK [2,81,104,242,274,395,476,577], C9_23), (decK [2,89,104,184,274,395,476,577], C9_24), (decK [2,99,104,135,274,476,577], C9_25), (decK [2,104,108,135,274,476,577], C9_26), (decK [2,104,120,274,476,572,577], C9_27), (decK [2,104,129,135,274,476,511,577], C9_28), (decK [2,104,135,154,257,274,577], C9_29), (decK [2,104,135,184,239,274,476,577], C9_30), (decK [2,104,135,184,274,476,511,525,577], C9_31), (decK [2,104,135,228,274,476,577], C9_32), (decK [2,104,135,255,274,476,577], C9_33), (decK [2,104,135,265,476,577], C9_34), (decK [2,104,135,274,327,338,577], C9_35), (decK [2,104,135,274,364,476,577], C9_36), (decK [2,104,135,274,395,476,497,577], C9_37), (decK [2,104,135,274,431,476,577], C9_38), (decK [2,104,135,274,464,577,600], C9_39), (decK [2,104,135,274,476,512,577], C9_40), (decK [2,104,135,274,476,577], C9_41), (decK [2,104,135,274,476,584], C9_42), (decK [2,104,141,274,476,577], C9_43), (decK [2,104,155,184,274,395,476,577], C9_44), (decK [2,104,169,274,348,476,577], C9_45), (decK [2,104,169,274,476,577,634], C9_46), (decK [2,104,177,274,395,476,577], C9_47), (decK [2,104,184,219,274,395,577], C9_48), (decK [2,104,184,265,395,476,577], C9_49), (decK [2,104,184,274,303,457,577], C9_50), (decK [2,104,184,274,354,476,577], C9_51), (decK [2,104,184,274,386,476,577], C9_52), (decK [2,104,184,274,395,436,577], C9_53), (decK [2,104,184,274,395,476,485,584], C9_54), (decK [2,104,184,274,395,476,511,587], C9_55), (decK [2,104,184,274,400,406,577], C9_56), (decK [2,104,184,274,457,476,577], C9_57), (decK [2,104,184,274,476,570,577], C9_58), (decK [2,104,206,274,395,476,577], C9_59), (decK [2,104,249,274,378,476,577], C9_60), (decK [2,104,274,331,476,577], C9_61), (decK [2,104,274,378,429,476,577], C9_62), (decK [2,104,274,387,476,539,577], C9_63), (decK [2,104,274,395,476,518,577], C9_64), (decK [2,104,274,435,476,525,577], C9_65), (decK [2,104,312,395,476,539,577], C9_66)]
 
 def Q8_0 : List (List ℕ) := [[1,1,104,135,274,476,577], [2,5,104,135,274,476,577], [2,5,104,135,281,476,577], [2,5,104,135,282,476,577], [2,5,104,274,476,525,577], [2,6,104,135,274,476,577], [2,7,104,135,274,476,577], [2,8,23,135,274,476,600], [2,8,63,104,107,274,476,577], [2,8,63,104,122,135,274,577], [2,8,63,104,129,274,476,577], [2,8,63,104,135,154,274,577], [2,8,63,104,135,257,274,577], [2,8,63,104,135,274,365,577], [2,8,63,104,135,274,463,577], [2,8,63,104,135,274,476,577], [2,8,63,104,135,274,476,581], [2,8,63,104,135,274,476,595], [2,8,63,104,135,274,476,600], [2,8,63,104,135,274,481,577], [2,8,63,104,135,274,511,577], [2,8,63,104,135,282,476,577], [2,8,63,104,135,312,476,577], [2,8,63,104,225,274,476,577], [2,8,63,104,274,476,525,577], [2,8,63,135,184,274,476,600], [2,8,63,135,274,318,476,577], [2,8,63,135,274,395,476,600], [2,8,63,135,274,476,511,577], [2,8,63,135,274,476,577,600]]
 
@@ -3482,25 +3589,25 @@ def Q8_1 : List (List ℕ) := [[2,8,63,135,274,476,600], [2,8,63,184,274,395,476
 
 def C8_1 : List (List ℕ) := Q8_1.map decK
 
-def M8_1 : List (List ℕ) := [[1], [1], [36, 20], [36, 64, 16], [1, 32], [36, 20], [36, 20], [36, 1], [36, 1, 20], [36, 20], [36, 1, 20], [5, 16], [20], [36, 1, 20], [36], [1, 32], [36, 20], [36, 20], [36, 1], [36], [36, 1, 20], [36, 20], [36, 20], [33, 36], [36, 20], [36, 20], [5, 8], [68, 8], [36, 8], [24, 20, 36]]
+def M8_1 : List (List ℕ) := [[33], [1], [36, 20], [36, 64, 16], [1, 32], [36, 20], [36, 20], [36, 1], [36, 1, 20], [36, 20], [36, 1, 20], [5, 16], [20], [36, 1, 20], [36], [1, 32], [36, 20], [36, 20], [36, 1], [36], [36, 1, 20], [36, 20], [36, 20], [33, 36], [36, 20], [36, 20], [5, 8], [68, 8], [36, 8], [24, 20, 36]]
 
 def Q8_2 : List (List ℕ) := [[2,8,104,135,223,274,476,577], [2,8,104,135,235,274,577], [2,8,104,135,239,274,476,577], [2,8,104,135,256,274,476,577], [2,8,104,135,257,274,365,577], [2,8,104,135,257,274,476,577], [2,8,104,135,257,274,476,581], [2,8,104,135,257,274,476,600], [2,8,104,135,257,274,476,614], [2,8,104,135,257,282,476,577], [2,8,104,135,257,338,476,577], [2,8,104,135,257,476,555,577], [2,8,104,135,258,274,476,577], [2,8,104,135,259,274,476,577], [2,8,104,135,265,476,577], [2,8,104,135,265,476,600], [2,8,104,135,274,276,476,577], [2,8,104,135,274,276,577], [2,8,104,135,274,278,476,577], [2,8,104,135,274,303,476,577], [2,8,104,135,274,303,577], [2,8,104,135,274,308,476,577], [2,8,104,135,274,327,476,577], [2,8,104,135,274,327,577], [2,8,104,135,274,339,577], [2,8,104,135,274,365,476,600], [2,8,104,135,274,408,577], [2,8,104,135,274,412,476,577], [2,8,104,135,274,441,577], [2,8,104,135,274,463,476,600]]
 
 def C8_2 : List (List ℕ) := Q8_2.map decK
 
-def M8_2 : List (List ℕ) := [[8, 1, 64], [20, 36], [36, 8], [68], [5, 8], [68], [68], [68], [68], [68], [4], [4], [68], [68], [36, 20], [33, 36], [68, 32], [36], [65, 32], [68, 32], [36], [64, 1, 32], [20], [36, 20], [36, 20], [68, 8], [36, 20], [20, 8], [36, 20], [68]]
+def M8_2 : List (List ℕ) := [[8, 1, 64], [20, 36], [36, 8], [68], [5, 8], [68], [68], [68], [68], [68], [4], [4], [68], [68], [36, 20], [33, 36], [68, 32], [36], [65, 32], [68, 32], [36], [64, 1, 32, 8], [20], [36, 20], [36, 20], [68, 8], [36, 20], [20, 8], [36, 20], [68]]
 
 def Q8_3 : List (List ℕ) := [[2,8,104,135,274,464,476,600], [2,8,104,135,274,464,577], [2,8,104,135,274,464,600], [2,8,104,135,274,476,481,600], [2,8,104,135,274,476,486,577], [2,8,104,135,274,476,497,577], [2,8,104,135,274,476,511,577], [2,8,104,135,274,476,511,581], [2,8,104,135,274,476,511,600], [2,8,104,135,274,476,577], [2,8,104,135,274,476,578], [2,8,104,135,274,476,580], [2,8,104,135,274,476,581], [2,8,104,135,274,476,584], [2,8,104,135,274,476,587], [2,8,104,135,274,476,592], [2,8,104,135,274,476,595], [2,8,104,135,274,476,600], [2,8,104,135,274,476,614], [2,8,104,135,276,282,476,577], [2,8,104,135,276,282,577], [2,8,104,135,280,476,577], [2,8,104,135,281,476,577], [2,8,104,135,282,476,511,577], [2,8,104,135,282,476,577], [2,8,104,135,282,476,581], [2,8,104,135,282,476,600], [2,8,104,135,312,476,577], [2,8,104,225,274,476,577], [2,8,104,230,274,476,511,577]]
 
 def C8_3 : List (List ℕ) := Q8_3.map decK
 
-def M8_3 : List (List ℕ) := [[68, 32], [36, 20], [36], [32, 64], [4], [32, 1, 64], [32, 8], [32], [32], [36, 20], [36, 20], [36, 20], [36, 20], [36, 20], [36], [36, 20], [36, 20], [33, 36], [36, 20], [68, 16], [20], [36, 1, 20], [36, 20], [32], [36, 1, 20], [32, 1, 20], [33], [36, 1, 20], [36, 20], [32]]
+def M8_3 : List (List ℕ) := [[68, 32], [36, 20], [36], [32, 64], [4], [32, 1, 64, 8], [32, 8], [32], [32], [36, 20], [36, 20], [36, 20], [36, 20], [36, 20], [36], [36, 20], [36, 20], [33, 36], [36, 20], [68, 16], [20], [36, 1, 20], [36, 20], [32], [36, 1, 20], [32, 1, 20], [33], [36, 1, 20], [36, 20], [32]]
 
 def Q8_4 : List (List ℕ) := [[2,8,104,257,274,331,476,577], [2,8,104,257,274,476,525,577], [2,8,104,260,274,476,577], [2,8,104,274,331,476,577], [2,8,104,274,476,511,525,577], [2,8,104,274,476,511,549,577], [2,8,104,274,476,512,577], [2,8,104,274,476,523,577], [2,8,104,274,476,525,577], [2,8,104,274,476,525,581], [2,8,104,274,476,525,600], [2,8,104,282,476,525,577], [2,8,135,223,274,476,577], [2,8,135,230,274,476,511,577], [2,9,104,147,257,274,476,577], [2,9,104,147,274,476,577], [2,10,104,135,274,476,577], [2,10,104,138,274,476,577], [2,12,104,169,274,476,577], [2,13,104,165,274,476,577], [2,14,63,104,141,274,476,577], [2,14,63,104,169,274,476,577], [2,14,104,109,274,476,577], [2,14,104,135,274,476,577], [2,14,104,141,274,476,577], [2,14,104,163,274,476,577], [2,14,104,169,257,274,476,577], [2,14,104,169,274,476,511,577], [2,14,104,169,274,476,577], [2,14,104,169,274,476,583]]
 
 def C8_4 : List (List ℕ) := Q8_4.map decK
 
-def M8_4 : List (List ℕ) := [[68], [36], [36], [36, 12], [64, 16], [], [20, 1, 12], [20, 12], [20, 12], [20, 12], [20, 1], [20, 1, 12], [4], [4], [68], [36, 20], [36, 20], [36, 20], [9, 36], [36, 20], [72], [72], [36, 20], [36, 20], [36, 20], [36, 20], [68], [32, 8], [36, 20], [36, 20]]
+def M8_4 : List (List ℕ) := [[68], [36], [36], [36, 12], [64, 16], [0], [20, 1, 12], [20, 12], [20, 12], [20, 12], [20, 1], [20, 1, 12], [4], [4], [68], [36, 20], [36, 20], [36, 20], [9, 36], [36, 20], [72], [72], [36, 20], [36, 20], [36, 20], [36, 20], [68], [32, 8], [36, 20], [36, 20]]
 
 def Q8_5 : List (List ℕ) := [[2,14,104,169,274,476,600], [2,14,104,169,287,476,577], [2,14,104,274,476,525,577], [2,15,104,135,274,476,577], [2,15,104,169,274,476,577], [2,15,104,274,476,525,577], [2,16,104,135,274,476,577], [2,17,104,135,274,476,577], [2,18,104,135,274,476,577], [2,19,23,135,274,476,600], [2,19,63,135,274,395,476,600], [2,19,63,135,274,476,600], [2,19,104,114,274,476,577], [2,19,104,130,274,476,577], [2,19,104,130,274,476,584], [2,19,104,130,274,476,600], [2,19,104,135,219,274,577], [2,19,104,135,235,274,577], [2,19,104,135,257,338,476,577], [2,19,104,135,265,476,577], [2,19,104,135,265,476,600], [2,19,104,135,274,283,577], [2,19,104,135,274,303,577], [2,19,104,135,274,327,577], [2,19,104,135,274,339,577], [2,19,104,135,274,408,577], [2,19,104,135,274,441,577], [2,19,104,135,274,464,577], [2,19,104,135,274,464,600], [2,19,104,135,274,476,577]]
 
@@ -3518,13 +3625,13 @@ def Q8_7 : List (List ℕ) := [[2,23,104,130,274,476,600], [2,23,104,135,264,476
 
 def C8_7 : List (List ℕ) := Q8_7.map decK
 
-def M8_7 : List (List ℕ) := [[36, 8], [36, 8], [36, 8], [36, 8], [4], [36], [36], [36], [36, 8], [36, 8], [36, 8], [36, 8], [8, 32], [36, 16], [20, 32], [4, 1], [68], [36, 12], [36, 20], [36, 20], [40, 36], [8, 64], [68, 2], [36, 1, 20], [68, 2], [36, 1, 12], [36, 8], [36, 20], [36, 8], [8, 64]]
+def M8_7 : List (List ℕ) := [[36, 8], [36, 8], [36, 8], [36, 8], [4], [36], [36], [36], [36, 8], [36, 8], [36, 8], [36, 8], [8, 32], [36, 16], [20, 32], [4, 1], [68], [36, 12], [36, 20], [36, 20], [40, 36], [8, 64], [68, 2], [36, 1, 20, 34], [68, 2], [36, 1, 12, 34], [36, 8], [36, 20], [36, 8], [8, 64]]
 
 def Q8_8 : List (List ℕ) := [[2,32,104,107,274,476,577], [2,32,104,122,135,274,476,577], [2,32,104,129,274,476,577], [2,32,104,135,154,274,476,577], [2,32,104,135,257,274,476,577], [2,32,104,135,257,338,476,577], [2,32,104,135,264,476,577], [2,32,104,135,274,327,476,577], [2,32,104,135,274,327,577], [2,32,104,135,274,365,476,577], [2,32,104,135,274,463,476,577], [2,32,104,135,274,476,488,577], [2,32,104,135,274,476,511,577], [2,32,104,135,274,476,577], [2,32,104,135,274,476,588], [2,32,104,135,274,476,600], [2,32,104,135,282,476,577], [2,32,104,135,318,476,577], [2,32,104,201,274,476,577], [2,32,104,230,274,476,577], [2,32,104,274,476,525,577], [2,32,135,274,476,600], [2,33,104,135,274,476,577], [2,33,104,274,320,476,577], [2,34,104,169,274,476,577], [2,35,104,135,274,476,577], [2,36,104,135,274,476,577], [2,37,104,135,274,476,577], [2,38,104,135,274,339,577], [2,38,104,135,274,476,577]]
 
 def C8_8 : List (List ℕ) := Q8_8.map decK
 
-def M8_8 : List (List ℕ) := [[36, 34], [20, 2], [36, 34], [68, 2], [68, 2], [5, 2], [36, 34], [12, 64, 32], [36, 34], [68, 2], [68, 2], [32, 8], [8, 1, 32], [36, 34], [36, 1, 34], [36, 1, 8], [36, 1, 34], [36, 1], [36, 1, 34], [36, 1, 34], [20, 18], [18, 3], [36, 10], [36, 18], [36, 34], [32, 8], [40, 36], [36, 8], [36, 10], [36, 10]]
+def M8_8 : List (List ℕ) := [[36, 34], [20, 2], [36, 34], [68, 2], [68, 2], [5, 2], [36, 34], [12, 64, 32, 2], [36, 34], [68, 2], [68, 2], [32, 8], [8, 1, 32], [36, 34], [36, 1, 34], [36, 1, 8, 34], [36, 1, 34], [36, 1], [36, 1, 34], [36, 1, 34], [20, 18], [18, 3], [36, 10], [36, 18], [36, 34], [32, 8], [40, 36], [36, 8], [36, 10], [36, 10]]
 
 def Q8_9 : List (List ℕ) := [[2,38,104,135,274,476,589], [2,38,104,135,274,476,600], [2,38,104,169,274,476,577], [2,38,104,196,274,476,577], [2,38,104,217,274,476,577], [2,38,104,274,378,476,577], [2,38,104,274,476,525,577], [2,38,135,274,476,600], [2,40,104,274,378,476,577], [2,41,104,274,374,476,577], [2,42,63,104,213,274,476,577], [2,42,63,104,274,378,476,577], [2,42,104,135,274,476,577], [2,42,104,213,274,476,577], [2,42,104,251,274,476,577], [2,42,104,257,274,378,476,577], [2,42,104,274,372,476,577], [2,42,104,274,378,476,511,577], [2,42,104,274,378,476,577], [2,42,104,274,378,476,591], [2,42,104,274,378,476,600], [2,42,104,274,476,525,577], [2,42,104,300,378,476,577], [2,43,104,135,274,476,577], [2,43,104,274,378,476,577], [2,43,104,274,476,525,577], [2,44,104,135,274,476,577], [2,45,104,135,274,476,577], [2,46,104,135,274,476,577], [2,47,63,135,184,274,476,600]]
 
@@ -3560,19 +3667,19 @@ def Q8_14 : List (List ℕ) := [[2,63,104,135,312,476,600], [2,63,104,135,318,33
 
 def C8_14 : List (List ℕ) := Q8_14.map decK
 
-def M8_14 : List (List ℕ) := [[9, 5], [4, 16], [4], [9, 36], [4], [9, 36], [4], [9, 36], [4], [9, 36], [4], [4], [4], [17, 36], [16], [33, 36], [36], [1], [20, 17], [5], [33, 4], [33, 4], [36, 8], [36], [132, 64, 2], [36, 20], [12, 2], [20, 48, 12], [36, 8], [36, 20, 34]]
+def M8_14 : List (List ℕ) := [[9, 5], [4, 16], [4], [9, 36], [4], [9, 36], [4], [9, 36], [4], [9, 36], [4], [4], [4], [17, 36], [16], [33, 36], [36], [1], [20, 17], [5], [33, 4], [33, 4], [36, 8], [36], [132, 64, 2, 20], [36, 20], [12, 2], [20, 48, 12], [36, 8], [36, 20, 34]]
 
 def Q8_15 : List (List ℕ) := [[2,67,104,122,135,274,476,577], [2,67,104,122,135,274,577], [2,67,104,129,274,476,577], [2,67,104,135,154,274,476,577], [2,67,104,135,154,274,577], [2,67,104,135,257,274,476,577], [2,67,104,135,274,365,476,577], [2,67,104,135,274,365,577], [2,67,104,135,274,463,476,577], [2,67,104,135,274,476,481,577], [2,67,104,135,274,476,511,577], [2,67,104,135,274,476,577], [2,67,104,135,274,476,596], [2,67,104,135,274,476,600], [2,67,104,135,313,476,577], [2,67,104,169,274,476,577], [2,67,104,225,274,476,577], [2,67,104,230,274,476,577], [2,67,104,257,274,476,525,577], [2,67,104,260,274,476,577], [2,67,104,274,378,476,577], [2,67,104,274,463,476,525,577], [2,67,104,274,476,481,525,577], [2,67,104,274,476,511,525,577], [2,67,104,274,476,516,577], [2,67,104,274,476,525,577], [2,67,104,274,476,525,596], [2,67,104,274,476,525,600], [2,67,104,274,476,549,577], [2,67,104,313,476,525,577]]
 
 def C8_15 : List (List ℕ) := Q8_15.map decK
 
-def M8_15 : List (List ℕ) := [[36, 2], [20, 18], [36, 20, 34], [68, 36, 2], [12, 18], [68, 2], [68, 20, 2], [12, 34], [68, 2, 20], [20, 32, 5], [12, 1, 64], [36, 1, 20], [36, 1, 20], [36, 1, 8], [36, 1, 20], [36, 1, 20], [36, 1, 20], [36], [36, 2], [36, 34], [36, 1, 12], [12, 2], [5, 12], [96, 16], [20, 12, 18], [20, 12, 18], [20, 1, 12], [20, 1, 32], [20], [20, 1, 12]]
+def M8_15 : List (List ℕ) := [[36, 2], [20, 18], [36, 20, 34], [68, 36, 2], [12, 18], [68, 2], [68, 20, 2], [12, 34], [68, 2, 20], [20, 32, 5], [12, 1, 64], [36, 1, 20, 34], [36, 1, 20, 34], [36, 1, 8], [36, 1, 20, 34], [36, 1, 20, 34], [36, 1, 20, 34], [36], [36, 2], [36, 34], [36, 1, 12, 34], [12, 2], [5, 12], [96, 16], [20, 12, 18], [20, 12, 18], [20, 1, 12, 18], [20, 1, 32], [20], [20, 1, 12, 18]]
 
 def Q8_16 : List (List ℕ) := [[2,67,135,274,476,511,525,577], [2,67,135,274,476,511,577], [2,67,135,274,476,600], [2,67,184,274,476,511,525,577], [2,67,274,395,476,511,525,577], [2,67,274,476,511,525,577], [2,67,274,476,525,600], [2,68,104,135,274,476,577], [2,68,104,274,378,476,577], [2,69,104,135,274,476,577], [2,69,104,274,374,476,577], [2,70,104,135,274,476,577], [2,71,104,135,274,476,577], [2,71,104,135,274,476,597], [2,71,104,135,274,476,600], [2,71,104,169,274,476,577], [2,71,104,213,274,476,577], [2,71,104,217,274,476,577], [2,71,104,274,378,476,577], [2,71,104,274,378,476,597], [2,71,104,274,378,476,600], [2,71,104,274,380,476,577], [2,71,104,274,476,525,577], [2,71,135,274,476,511,577], [2,71,135,274,476,600], [2,71,274,378,476,511,577], [2,71,274,378,476,600], [2,72,104,135,274,476,600], [2,73,104,135,274,476,577], [2,73,104,274,476,525,577]]
 
 def C8_16 : List (List ℕ) := Q8_16.map decK
 
-def M8_16 : List (List ℕ) := [[16], [16], [18, 3], [16], [16], [], [10, 3], [32, 8], [32, 16], [40, 36], [48, 36], [40, 36], [36, 10], [36, 10], [9, 32], [36, 10], [36, 10], [36], [36, 18], [36, 18], [17, 32], [36], [36, 18], [16, 1], [18, 6], [16, 1], [18, 10], [36, 8], [36, 34], [20, 18]]
+def M8_16 : List (List ℕ) := [[16], [16], [18, 3], [16], [16], [8, 32], [10, 3], [32, 8], [32, 16], [40, 36], [48, 36], [40, 36], [36, 10], [36, 10], [9, 32], [36, 10], [36, 10], [36], [36, 18], [36, 18], [17, 32], [36], [36, 18], [16, 1], [18, 6], [16, 1], [18, 10], [36, 8], [36, 34], [20, 18]]
 
 def Q8_17 : List (List ℕ) := [[2,74,104,135,274,476,577], [2,74,104,274,378,476,577], [2,75,104,135,274,476,577], [2,75,104,169,274,476,577], [2,76,104,135,274,476,577], [2,76,104,165,274,476,577], [2,77,104,135,274,476,577], [2,78,104,135,274,476,577], [2,78,104,135,274,476,599], [2,78,104,135,274,476,600], [2,78,104,141,274,476,577], [2,78,104,145,274,476,577], [2,78,104,169,274,476,577], [2,78,104,169,274,476,599], [2,78,104,169,274,476,600], [2,78,104,171,274,476,577], [2,78,104,274,378,476,577], [2,78,104,274,476,525,577], [2,78,135,274,476,511,577], [2,78,135,274,476,600], [2,78,169,274,476,511,577], [2,78,169,274,476,600], [2,79,104,135,274,476,577], [2,79,104,169,274,476,577], [2,79,104,274,378,476,577], [2,80,104,135,274,476,577], [2,80,104,169,274,476,577], [2,81,104,114,274,476,577], [2,81,104,126,135,274,476,577], [2,81,104,130,274,476,577]]
 
@@ -3602,19 +3709,19 @@ def Q8_21 : List (List ℕ) := [[2,103,104,169,274,476,577], [2,104,105,135,338,
 
 def C8_21 : List (List ℕ) := Q8_21.map decK
 
-def M8_21 : List (List ℕ) := [[36, 10], [2], [18], [1, 32], [18, 3], [3, 16, 34], [34], [34], [18, 32], [18], [18], [18], [2], [2], [32], [10, 18], [16, 10], [18, 3], [2], [18], [2], [34], [64, 8], [18, 3, 34], [18, 4], [18], [18, 4], [4, 10, 1], [18, 4], [18, 12, 3]]
+def M8_21 : List (List ℕ) := [[36, 10], [2], [18], [1, 32], [18, 3], [3, 16, 34], [34], [34], [18, 32], [18], [18], [18], [2], [2], [32], [10, 18], [16, 10], [18, 3], [2], [18], [2], [34], [64, 8], [18, 3, 34, 8], [18, 4], [18], [18, 4], [4, 10, 1], [18, 4], [18, 12, 3]]
 
 def Q8_22 : List (List ℕ) := [[2,104,114,282,476,577], [2,104,117,135,274,476,577], [2,104,118,274,476,577], [2,104,122,135,274,481,577], [2,104,122,135,274,511,525,577], [2,104,122,135,282,476,577], [2,104,123,135,274,476,577], [2,104,124,135,274,476,497,577], [2,104,124,135,274,476,577], [2,104,125,135,274,476,577], [2,104,126,129,274,476,511,577], [2,104,126,129,274,476,577], [2,104,126,135,184,274,476,600], [2,104,126,135,223,274,476,577], [2,104,126,135,230,274,476,577], [2,104,126,135,239,274,476,577], [2,104,126,135,257,274,476,577], [2,104,126,135,259,274,476,577], [2,104,126,135,264,274,476,577], [2,104,126,135,274,318,476,577], [2,104,126,135,274,334,476,577], [2,104,126,135,274,338,476,577], [2,104,126,135,274,395,476,600], [2,104,126,135,274,412,476,577], [2,104,126,135,274,476,511,577], [2,104,126,135,274,476,511,600], [2,104,126,135,274,476,549,577], [2,104,126,135,274,476,555,577], [2,104,126,135,274,476,558,577], [2,104,126,135,274,476,577]]
 
 def C8_22 : List (List ℕ) := Q8_22.map decK
 
-def M8_22 : List (List ℕ) := [[18, 3], [10, 3, 18], [18, 4], [8], [8], [2], [8, 1], [18, 8], [18, 10], [8, 1], [1, 32], [18, 3], [], [34, 8], [1, 34], [34], [34], [2], [34], [18, 32], [18, 1], [18], [], [18], [32], [32], [], [18], [18], [18, 8]]
+def M8_22 : List (List ℕ) := [[18, 3], [10, 3, 18], [18, 4], [8], [8], [2], [8, 1], [18, 8], [18, 10], [8, 1], [1, 32], [18, 3], [0], [34, 8], [1, 34], [34], [34], [2], [34], [18, 32], [18, 1], [18], [0], [18], [32], [32], [0], [18], [18], [18, 8]]
 
 def Q8_23 : List (List ℕ) := [[2,104,126,135,274,476,577,600], [2,104,126,135,274,476,577,616], [2,104,126,135,274,476,577,630], [2,104,126,135,274,476,600], [2,104,126,184,274,395,476,600], [2,104,126,230,274,476,511,577], [2,104,126,230,274,476,577], [2,104,126,274,476,511,525,577], [2,104,126,274,476,511,549,577], [2,104,126,274,476,525,577], [2,104,127,135,274,476,511,577], [2,104,128,135,274,476,511,577], [2,104,128,274,476,511,577], [2,104,128,274,476,577], [2,104,129,135,221,274,476,577], [2,104,129,135,223,274,476,577], [2,104,129,135,239,274,476,577], [2,104,129,135,274,308,476,577], [2,104,129,135,274,412,476,577], [2,104,129,135,274,476,497,577], [2,104,129,135,274,476,511,577], [2,104,129,135,274,476,511,600], [2,104,129,135,274,476,511,606], [2,104,129,135,274,476,511,616], [2,104,129,257,338,476,577], [2,104,129,274,338,476,511,577], [2,104,129,274,476,481,577], [2,104,129,274,476,511,525,577], [2,104,129,282,476,577], [2,104,130,135,274,476,511,577]]
 
 def C8_23 : List (List ℕ) := Q8_23.map decK
 
-def M8_23 : List (List ℕ) := [[18, 3], [18], [3, 18], [], [], [32], [2], [16], [], [16, 10], [18], [18], [20, 1, 10], [18, 4], [34, 48], [34], [34], [18, 32, 8], [18], [18], [18], [2], [], [32], [2], [2], [10, 18], [16, 10], [18, 3], [18, 8]]
+def M8_23 : List (List ℕ) := [[18, 3], [18], [3, 18], [34, 8], [0], [32], [2], [16], [0], [16, 10], [18], [18], [20, 1, 10], [18, 4], [34, 48], [34], [34], [18, 32, 8], [18], [18], [18], [2], [0], [32], [2], [2], [10, 18], [16, 10], [18, 3], [18, 8]]
 
 def Q8_24 : List (List ℕ) := [[2,104,130,135,274,476,511,600], [2,104,130,265,476,577], [2,104,130,265,476,600], [2,104,130,274,464,577], [2,104,130,274,464,600], [2,104,130,274,476,511,577], [2,104,130,274,476,511,600], [2,104,130,274,476,577], [2,104,130,274,476,581], [2,104,130,274,476,584], [2,104,130,274,476,592], [2,104,130,274,476,600], [2,104,130,274,476,616], [2,104,130,274,476,620], [2,104,131,135,274,476,511,577], [2,104,132,274,476,577], [2,104,132,274,476,600], [2,104,133,135,274,476,511,577], [2,104,134,135,274,476,511,577], [2,104,134,274,476,511,577], [2,104,134,274,476,577], [2,104,134,274,476,600], [2,104,135,139,274,476,577], [2,104,135,145,274,476,511,577], [2,104,135,150,274,476,511,577], [2,104,135,154,274,481,577], [2,104,135,154,274,511,525,577], [2,104,135,154,282,476,577], [2,104,135,155,274,476,577], [2,104,135,156,274,476,577]]
 
@@ -3626,7 +3733,7 @@ def Q8_25 : List (List ℕ) := [[2,104,135,157,274,476,577], [2,104,135,158,274,
 
 def C8_25 : List (List ℕ) := Q8_25.map decK
 
-def M8_25 : List (List ℕ) := [[6, 18], [18, 4], [68, 2], [18], [64], [32], [18, 4], [5, 32], [34], [18], [18], [18, 4], [18], [18], [64], [18], [32, 4], [18], [32], [18], [18], [34, 16], [2, 1], [10, 4], [6, 1, 12], [3, 12], [10, 4], [6, 1, 12], [10, 4], [18]]
+def M8_25 : List (List ℕ) := [[6, 18], [18, 4], [68, 2], [18], [64], [32], [18, 4], [5, 32], [34], [18], [18], [18, 4], [18], [18], [64], [18], [32, 4], [18], [32], [18], [18], [34, 16], [2, 1], [10, 4], [6, 1, 12, 18], [3, 12], [10, 4], [6, 1, 12, 18], [10, 4], [18]]
 
 def Q8_26 : List (List ℕ) := [[2,104,135,204,274,577], [2,104,135,211,274,476,577], [2,104,135,217,274,476,511,577], [2,104,135,218,274,577], [2,104,135,219,223,230,274,577], [2,104,135,219,223,274,577], [2,104,135,219,230,274,511,577], [2,104,135,219,274,511,577], [2,104,135,219,274,577], [2,104,135,219,274,600], [2,104,135,220,274,476,577], [2,104,135,221,274,476,577], [2,104,135,222,274,476,577], [2,104,135,223,230,274,476,577], [2,104,135,223,274,338,476,577], [2,104,135,223,274,476,525,577], [2,104,135,223,274,476,577], [2,104,135,223,274,476,600], [2,104,135,225,274,476,511,577], [2,104,135,227,274,476,511,577], [2,104,135,228,274,476,511,577], [2,104,135,229,274,476,511,577], [2,104,135,230,239,274,476,577], [2,104,135,230,274,308,476,577], [2,104,135,230,274,370,476,577], [2,104,135,230,274,412,476,577], [2,104,135,230,274,476,481,577], [2,104,135,230,274,476,485,577], [2,104,135,230,274,476,493,577], [2,104,135,230,274,476,496,577]]
 
@@ -3644,19 +3751,19 @@ def Q8_28 : List (List ℕ) := [[2,104,135,257,476,560,577], [2,104,135,258,274,
 
 def C8_28 : List (List ℕ) := Q8_28.map decK
 
-def M8_28 : List (List ℕ) := [[2], [18], [6, 3], [2], [2], [34, 1], [2, 1], [18], [2], [18, 4], [18, 4], [20, 1, 10], [6, 1], [18, 4], [18, 4], [18, 6], [18, 4], [18, 6], [18, 4], [18, 6], [18, 4], [18, 6], [20, 1, 10], [18, 4], [18, 6], [18, 4], [10, 4], [2], [18, 10], [3]]
+def M8_28 : List (List ℕ) := [[2], [18], [6, 3], [2], [2], [34, 1], [2, 1], [18], [2], [18, 4], [18, 4], [20, 1, 10], [6, 1], [18, 4], [18, 4], [18, 6], [18, 4], [18, 6], [18, 4], [18, 6], [18, 4], [18, 6], [20, 1, 10], [18, 4], [18, 6], [18, 4], [10, 4], [6, 34, 10], [18, 10], [3]]
 
 def Q8_29 : List (List ℕ) := [[2,104,135,274,283,577], [2,104,135,274,285,395,476,577], [2,104,135,274,285,476,577], [2,104,135,274,289,476,577], [2,104,135,274,293,577], [2,104,135,274,294,476,577], [2,104,135,274,296,577], [2,104,135,274,298,476,577], [2,104,135,274,302,577], [2,104,135,274,303,308,577], [2,104,135,274,303,577], [2,104,135,274,303,600], [2,104,135,274,303,618], [2,104,135,274,305,476,577], [2,104,135,274,306,476,577], [2,104,135,274,307,476,577], [2,104,135,274,308,331,476,577], [2,104,135,274,308,338,476,577], [2,104,135,274,308,358,476,577], [2,104,135,274,308,476,525,577], [2,104,135,274,308,476,577], [2,104,135,274,308,476,600], [2,104,135,274,308,476,614], [2,104,135,274,308,476,619], [2,104,135,274,318,476,481,577], [2,104,135,274,323,476,511,577], [2,104,135,274,327,338,356,577], [2,104,135,274,327,338,511,577], [2,104,135,274,327,356,577], [2,104,135,274,327,511,577]]
 
 def C8_29 : List (List ℕ) := Q8_29.map decK
 
-def M8_29 : List (List ℕ) := [[18, 4], [10], [6, 1, 10], [6, 3, 10], [18, 4], [6, 1, 20], [18, 4], [6, 1, 10], [18, 4], [6, 1, 36], [18, 4], [18, 6], [18, 4], [5, 32], [6, 1, 20], [6, 1], [66, 16, 4], [6, 16], [2, 4], [34, 16], [6, 1, 20], [6, 1], [6, 1, 20], [5, 3], [3, 16, 10], [10], [2], [2], [6, 1, 10], [10, 4]]
+def M8_29 : List (List ℕ) := [[18, 4], [10], [6, 1, 10], [6, 3, 10], [18, 4], [6, 1, 20, 10], [18, 4], [6, 1, 10], [18, 4], [6, 1, 36], [18, 4], [18, 6], [18, 4], [5, 32], [6, 1, 20, 10], [6, 1], [66, 16, 4], [6, 16], [2, 4], [34, 16], [6, 1, 20, 10], [6, 1], [6, 1, 20, 10], [5, 3], [3, 16, 10], [10], [2], [2], [6, 1, 10], [10, 4]]
 
 def Q8_30 : List (List ℕ) := [[2,104,135,274,327,577], [2,104,135,274,327,600], [2,104,135,274,329,338,476,577], [2,104,135,274,329,395,476,577], [2,104,135,274,329,476,511,577], [2,104,135,274,329,476,577], [2,104,135,274,331,476,511,577], [2,104,135,274,332,476,511,577], [2,104,135,274,334,476,511,577], [2,104,135,274,336,476,511,577], [2,104,135,274,338,356,476,577], [2,104,135,274,338,370,476,577], [2,104,135,274,338,412,476,577], [2,104,135,274,338,476,481,577], [2,104,135,274,338,476,485,577], [2,104,135,274,338,476,488,577], [2,104,135,274,338,476,493,577], [2,104,135,274,338,476,496,577], [2,104,135,274,338,476,497,577], [2,104,135,274,338,476,506,577], [2,104,135,274,338,476,511,577], [2,104,135,274,338,476,511,600], [2,104,135,274,339,361,577], [2,104,135,274,339,511,577], [2,104,135,274,339,577], [2,104,135,274,339,600], [2,104,135,274,341,395,476,577], [2,104,135,274,341,476,577], [2,104,135,274,355,577], [2,104,135,274,356,476,577]]
 
 def C8_30 : List (List ℕ) := Q8_30.map decK
 
-def M8_30 : List (List ℕ) := [[18, 4], [18, 6], [2], [10], [1, 4], [1], [10], [10], [10, 1], [10], [6], [10], [10], [10], [10], [10], [10], [10], [6], [10], [10], [6], [20, 1, 10], [10, 4], [18, 4], [18, 6], [10], [6, 1, 10], [18, 4], [6, 1, 10]]
+def M8_30 : List (List ℕ) := [[18, 4], [18, 6], [2], [10], [1, 4], [6, 34, 10], [10], [10], [10, 1], [10], [6], [10], [10], [10], [10], [10], [10], [10], [6], [10], [10], [6], [20, 1, 10], [10, 4], [18, 4], [18, 6], [10], [6, 1, 10], [18, 4], [6, 1, 10]]
 
 def Q8_31 : List (List ℕ) := [[2,104,135,274,360,577], [2,104,135,274,361,476,577], [2,104,135,274,365,481,577], [2,104,135,274,365,511,525,577], [2,104,135,274,366,476,577], [2,104,135,274,367,476,577], [2,104,135,274,368,476,577], [2,104,135,274,369,476,577], [2,104,135,274,370,476,549,577], [2,104,135,274,370,476,577], [2,104,135,274,370,476,600], [2,104,135,274,378,412,476,577], [2,104,135,274,378,476,511,577], [2,104,135,274,380,476,511,577], [2,104,135,274,395,476,481,600], [2,104,135,274,395,476,485,600], [2,104,135,274,395,476,488,577], [2,104,135,274,395,476,489,577], [2,104,135,274,397,476,577], [2,104,135,274,400,577], [2,104,135,274,407,577], [2,104,135,274,408,412,577], [2,104,135,274,408,511,577], [2,104,135,274,408,577], [2,104,135,274,408,600], [2,104,135,274,409,476,577], [2,104,135,274,410,476,577], [2,104,135,274,411,476,577], [2,104,135,274,412,415,476,577], [2,104,135,274,412,476,525,577]]
 
@@ -3674,7 +3781,7 @@ def Q8_33 : List (List ℕ) := [[2,104,135,274,475,577], [2,104,135,274,476,477,
 
 def C8_33 : List (List ℕ) := Q8_33.map decK
 
-def M8_33 : List (List ℕ) := [[18, 4], [10, 4, 3], [10, 18, 4], [10, 4, 3], [17, 2], [10], [10], [10, 18, 4], [10, 3], [10], [10, 18, 4], [1], [6, 1], [6, 10], [6, 1], [6, 10], [10, 4], [5, 16], [6, 3], [1], [6, 1, 10], [6, 1], [6, 10], [6, 1], [6, 10], [10, 4], [5, 16], [6, 10], [6, 1, 10], []]
+def M8_33 : List (List ℕ) := [[18, 4], [10, 4, 3], [10, 18, 4], [10, 4, 3], [17, 2], [10], [10], [10, 18, 4], [10, 3], [10], [10, 18, 4], [18, 4, 17], [6, 1], [6, 10], [6, 1], [6, 10], [10, 4], [5, 16], [6, 3], [18, 4, 10], [6, 1, 10], [6, 1], [6, 10], [6, 1], [6, 10], [10, 4], [5, 16], [6, 10], [6, 1, 10], [0]]
 
 def Q8_34 : List (List ℕ) := [[2,104,135,274,476,496,577], [2,104,135,274,476,497,518,577], [2,104,135,274,476,497,525,577], [2,104,135,274,476,497,547,577], [2,104,135,274,476,497,577], [2,104,135,274,476,497,600], [2,104,135,274,476,497,629], [2,104,135,274,476,498,577], [2,104,135,274,476,499,577], [2,104,135,274,476,500,577], [2,104,135,274,476,501,577], [2,104,135,274,476,502,577], [2,104,135,274,476,503,577], [2,104,135,274,476,504,577], [2,104,135,274,476,505,577], [2,104,135,274,476,506,577], [2,104,135,274,476,507,577], [2,104,135,274,476,508,577], [2,104,135,274,476,509,577], [2,104,135,274,476,510,577], [2,104,135,274,476,511,512,577], [2,104,135,274,476,511,516,577], [2,104,135,274,476,511,518,577], [2,104,135,274,476,511,523,577], [2,104,135,274,476,511,525,577], [2,104,135,274,476,511,525,600], [2,104,135,274,476,511,540,577], [2,104,135,274,476,511,545,577], [2,104,135,274,476,511,546,577], [2,104,135,274,476,511,548,577]]
 
@@ -3692,13 +3799,13 @@ def Q8_36 : List (List ℕ) := [[2,104,135,274,476,598], [2,104,135,274,476,599]
 
 def C8_36 : List (List ℕ) := Q8_36.map decK
 
-def M8_36 : List (List ℕ) := [[18, 6], [18, 6], [18, 6], [18, 4], [18, 4], [18, 4], [18, 4], [18, 4], [18, 6], [18, 6], [34, 10], [10], [18, 6], [18, 4], [34], [10], [34], [10, 18], [16], [18, 3], [18, 3], [18, 3, 17], [18, 6], [18, 6], [10, 4], [10], [10, 3], [18, 8], [1, 8], [4, 1]]
+def M8_36 : List (List ℕ) := [[18, 6], [18, 6], [18, 6], [18, 4], [18, 4], [18, 4], [18, 4], [18, 4], [18, 6], [18, 6], [34, 10], [10], [18, 6], [18, 4], [34], [10], [34], [10, 18], [10, 32, 18], [18, 3], [18, 3], [18, 3, 17], [18, 6], [18, 6], [10, 4], [10], [10, 3], [18, 8], [8, 3, 18], [4, 1]]
 
 def Q8_37 : List (List ℕ) := [[2,104,135,311,476,577], [2,104,135,312,476,511,577], [2,104,135,312,476,577], [2,104,135,312,476,595], [2,104,135,312,476,600], [2,104,135,313,476,577], [2,104,135,318,338,476,511,577], [2,104,136,274,476,577], [2,104,137,274,476,577], [2,104,138,274,400,577], [2,104,138,274,476,511,577], [2,104,138,274,476,577], [2,104,138,274,476,587], [2,104,138,274,476,600], [2,104,140,274,476,577], [2,104,141,274,408,577], [2,104,141,274,476,511,577], [2,104,141,274,476,577], [2,104,141,274,476,595], [2,104,141,274,476,600], [2,104,141,312,476,577], [2,104,142,274,476,577], [2,104,145,274,370,476,577], [2,104,145,274,476,493,577], [2,104,146,274,476,577], [2,104,147,257,338,476,577], [2,104,147,274,308,476,577], [2,104,147,274,441,577], [2,104,147,274,476,511,577], [2,104,147,274,476,577]]
 
 def C8_37 : List (List ℕ) := Q8_37.map decK
 
-def M8_37 : List (List ℕ) := [[18, 4], [20, 1, 10], [18, 6], [6, 18], [6, 18], [18, 3], [2, 8], [18, 4], [18, 4], [18, 4], [20, 1, 10], [18, 4], [18, 4], [18, 6], [18, 4], [18, 4], [20, 1, 10], [18, 4], [18, 6], [18, 6], [18, 6], [18, 4], [2], [2], [18, 4], [2], [6, 1, 20], [18, 4], [20, 1, 10], [18, 4]]
+def M8_37 : List (List ℕ) := [[18, 4], [20, 1, 10], [18, 6], [6, 18], [6, 18], [18, 3], [2, 8], [18, 4], [18, 4], [18, 4], [20, 1, 10], [18, 4], [18, 4], [18, 6], [18, 4], [18, 4], [20, 1, 10], [18, 4], [18, 6], [18, 6], [18, 6], [18, 4], [2], [2], [18, 4], [2], [6, 1, 20, 10], [18, 4], [20, 1, 10], [18, 4]]
 
 def Q8_38 : List (List ℕ) := [[2,104,147,274,476,600], [2,104,147,274,476,614], [2,104,148,274,476,511,577], [2,104,148,274,476,577], [2,104,151,274,303,577], [2,104,151,274,476,577], [2,104,155,169,274,476,511,577], [2,104,155,169,274,476,577], [2,104,155,184,274,395,476,600], [2,104,159,169,274,476,577], [2,104,159,217,274,476,577], [2,104,159,274,476,525,577], [2,104,161,274,476,577], [2,104,163,169,274,476,511,577], [2,104,164,274,476,577], [2,104,164,274,476,600], [2,104,165,274,476,497,577], [2,104,165,274,476,511,577], [2,104,165,274,476,577], [2,104,165,274,476,600], [2,104,166,274,464,577], [2,104,166,274,464,600], [2,104,166,274,476,577], [2,104,166,274,476,600], [2,104,167,274,476,577], [2,104,168,274,476,577], [2,104,168,274,476,600], [2,104,169,235,274,577], [2,104,169,239,274,476,577], [2,104,169,245,274,476,511,577]]
 
@@ -3710,7 +3817,7 @@ def Q8_39 : List (List ℕ) := [[2,104,169,257,348,476,577], [2,104,169,265,476,
 
 def C8_39 : List (List ℕ) := Q8_39.map decK
 
-def M8_39 : List (List ℕ) := [[2], [18, 4], [18, 6], [18, 4], [6, 1, 20], [18, 4], [10], [36], [18, 4], [18, 4], [10, 18, 4], [6, 10], [6, 10], [6, 1], [6, 1, 10], [6, 1], [16, 10], [16], [20, 1, 10], [5, 16], [18, 4], [18, 4], [18, 4], [18, 4], [18, 4], [18, 6], [18, 6], [18, 6], [18, 4], [18, 3]]
+def M8_39 : List (List ℕ) := [[2], [18, 4], [18, 6], [18, 4], [6, 1, 20, 10], [18, 4], [10], [36], [18, 4], [18, 4], [10, 18, 4], [6, 10], [6, 10], [6, 1], [6, 1, 10], [6, 1], [16, 10], [16], [20, 1, 10], [5, 16], [18, 4], [18, 4], [18, 4], [18, 4], [18, 4], [18, 6], [18, 6], [18, 6], [18, 4], [18, 3]]
 
 def Q8_40 : List (List ℕ) := [[2,104,169,312,476,577], [2,104,170,274,476,577], [2,104,184,274,278,395,476,577], [2,104,184,274,329,395,476,577], [2,104,184,274,366,395,476,600], [2,104,184,274,395,476,481,600], [2,104,184,274,395,476,488,577], [2,104,184,282,395,476,511,577], [2,104,184,308,338,395,476,577], [2,104,194,274,476,577], [2,104,195,274,476,577], [2,104,196,204,274,577], [2,104,196,274,476,511,577], [2,104,196,274,476,577], [2,104,196,274,476,587], [2,104,196,274,476,600], [2,104,197,201,274,577], [2,104,199,274,476,577], [2,104,200,274,476,577], [2,104,201,264,476,577], [2,104,201,274,476,511,577], [2,104,201,274,476,577], [2,104,201,274,476,587], [2,104,201,274,476,600], [2,104,201,318,476,577], [2,104,207,274,476,577], [2,104,208,274,476,577], [2,104,212,274,476,577], [2,104,213,235,274,577], [2,104,213,274,476,511,577]]
 
@@ -3728,7 +3835,7 @@ def Q8_42 : List (List ℕ) := [[2,104,260,274,476,511,525,577], [2,104,265,378,
 
 def C8_42 : List (List ℕ) := Q8_42.map decK
 
-def M8_42 : List (List ℕ) := [[18], [18, 8], [18, 10], [18, 8], [18, 9, 3], [18, 8], [10, 16], [10, 16], [10, 16], [10, 16], [18, 1, 24], [18, 1, 24], [18, 1, 24], [34, 40], [18, 10], [18, 8], [18, 8], [24, 1, 6], [18, 8], [18, 10], [18, 8], [24, 1, 6], [18, 8], [18, 8], [18, 8], [24, 1, 6], [18, 10], [10, 18, 17], [18, 10], [24, 1]]
+def M8_42 : List (List ℕ) := [[18], [18, 8], [18, 10], [18, 8], [18, 9, 3], [18, 8], [10, 16], [10, 16], [10, 16], [10, 16], [18, 1, 24, 6], [18, 1, 24], [18, 1, 24, 6], [34, 40], [18, 10], [18, 8], [18, 8], [24, 1, 6], [18, 8], [18, 10], [18, 8], [24, 1, 6], [18, 8], [18, 8], [18, 8], [24, 1, 6], [18, 10], [10, 18, 17], [18, 10], [24, 1]]
 
 def Q8_43 : List (List ℕ) := [[2,104,274,332,476,577], [2,104,274,338,476,511,525,577], [2,104,274,338,476,511,549,577], [2,104,274,339,342,577], [2,104,274,342,476,577], [2,104,274,353,476,577], [2,104,274,357,476,577], [2,104,274,366,378,476,511,577], [2,104,274,366,378,476,577], [2,104,274,370,378,476,577], [2,104,274,370,476,525,577], [2,104,274,371,476,577], [2,104,274,372,378,476,511,577], [2,104,274,373,476,577], [2,104,274,373,476,600], [2,104,274,374,476,497,577], [2,104,274,374,476,511,577], [2,104,274,374,476,577], [2,104,274,374,476,600], [2,104,274,375,464,577], [2,104,274,375,464,600], [2,104,274,375,476,577], [2,104,274,375,476,600], [2,104,274,376,476,577], [2,104,274,377,476,577], [2,104,274,377,476,600], [2,104,274,378,408,577], [2,104,274,378,412,476,577], [2,104,274,378,415,476,511,577], [2,104,274,378,441,577]]
 
@@ -3754,49 +3861,49 @@ def C8_46 : List (List ℕ) := Q8_46.map decK
 
 def M8_46 : List (List ℕ) := [[18, 9, 3], [18, 8], [18, 10], [18, 10], [18, 8], [18, 10], [18, 8], [18, 10], [18, 9, 3], [18, 8], [18, 8], [18, 8], [18, 8], [10, 3], [18, 3], [18, 10], [18, 8], [10, 3]]
 
-def V8 : List (List ℕ) := C8_0 ++ (C8_1 ++ (C8_2 ++ (C8_3 ++ (C8_4 ++ (C8_5 ++ (C8_6 ++ (C8_7 ++ (C8_8 ++ (C8_9 ++ (C8_10 ++ (C8_11 ++ (C8_12 ++ (C8_13 ++ (C8_14 ++ (C8_15 ++ (C8_16 ++ (C8_17 ++ (C8_18 ++ (C8_19 ++ (C8_20 ++ (C8_21 ++ (C8_22 ++ (C8_23 ++ (C8_24 ++ (C8_25 ++ (C8_26 ++ (C8_27 ++ (C8_28 ++ (C8_29 ++ (C8_30 ++ (C8_31 ++ (C8_32 ++ (C8_33 ++ (C8_34 ++ (C8_35 ++ (C8_36 ++ (C8_37 ++ (C8_38 ++ (C8_39 ++ (C8_40 ++ (C8_41 ++ (C8_42 ++ (C8_43 ++ (C8_44 ++ (C8_45 ++ (C8_46))))))))))))))))))))))))))))))))))))))))))))))
+def W8 : List (List ℕ × List (List ℕ)) := [(decK [2,8,63,135,274,476,577,600], C8_0), (decK [2,8,104,135,219,274,577], C8_1), (decK [2,8,104,135,274,463,476,600], C8_2), (decK [2,8,104,230,274,476,511,577], C8_3), (decK [2,14,104,169,274,476,583], C8_4), (decK [2,19,104,135,274,476,577], C8_5), (decK [2,23,104,126,135,274,476,577], C8_6), (decK [2,32,63,104,135,274,476,577], C8_7), (decK [2,38,104,135,274,476,577], C8_8), (decK [2,47,63,135,184,274,476,600], C8_9), (decK [2,47,104,135,299,476,577], C8_10), (decK [2,55,104,274,378,476,577], C8_11), (decK [2,63,104,135,154,274,600], C8_12), (decK [2,63,104,135,282,476,577], C8_13), (decK [2,67,104,107,274,476,577], C8_14), (decK [2,67,104,313,476,525,577], C8_15), (decK [2,73,104,274,476,525,577], C8_16), (decK [2,81,104,130,274,476,577], C8_17), (decK [2,81,104,213,274,476,577], C8_18), (decK [2,91,104,135,274,476,577], C8_19), (decK [2,103,104,135,274,476,577], C8_20), (decK [2,104,114,274,476,600], C8_21), (decK [2,104,126,135,274,476,577], C8_22), (decK [2,104,130,135,274,476,511,577], C8_23), (decK [2,104,135,156,274,476,577], C8_24), (decK [2,104,135,201,274,476,511,577], C8_25), (decK [2,104,135,230,274,476,496,577], C8_26), (decK [2,104,135,257,338,476,614], C8_27), (decK [2,104,135,274,282,476,511,577], C8_28), (decK [2,104,135,274,327,511,577], C8_29), (decK [2,104,135,274,356,476,577], C8_30), (decK [2,104,135,274,412,476,525,577], C8_31), (decK [2,104,135,274,474,600], C8_32), (decK [2,104,135,274,476,496,549,577], C8_33), (decK [2,104,135,274,476,511,548,577], C8_34), (decK [2,104,135,274,476,597], C8_35), (decK [2,104,135,308,476,555,577], C8_36), (decK [2,104,147,274,476,577], C8_37), (decK [2,104,169,245,274,476,511,577], C8_38), (decK [2,104,169,287,476,577], C8_39), (decK [2,104,213,274,476,511,577], C8_40), (decK [2,104,257,476,525,560,577], C8_41), (decK [2,104,274,332,476,511,577], C8_42), (decK [2,104,274,378,441,577], C8_43), (decK [2,104,274,441,444,577], C8_44), (decK [2,104,274,476,524,577], C8_45), (decK [2,104,313,476,525,577], C8_46)]
 
 def Q7_0 : List (List ℕ) := [[1,0,104,274,476,577], [1,0,104,274,476,600], [1,1,63,104,135,274,476,577], [1,1,104,135,274,476,511,577], [2,8,63,107,274,476,600], [2,8,63,122,135,274,600], [2,8,63,129,274,476,600], [2,8,63,130,274,476,600], [2,8,63,135,154,274,600], [2,8,63,135,257,274,600], [2,8,63,135,265,476,600], [2,8,63,135,274,365,600], [2,8,63,135,274,463,600], [2,8,63,135,274,464,600], [2,8,63,135,274,476,600], [2,8,63,135,274,481,600], [2,8,63,135,274,511,600], [2,8,63,135,282,476,600], [2,8,63,135,312,476,600], [2,8,63,225,274,476,600], [2,8,63,274,476,525,600], [2,14,63,141,274,476,600], [2,14,63,169,274,476,600], [2,23,126,135,274,476,600], [2,23,135,274,476,481,600], [2,27,32,135,274,476,600], [2,28,135,274,308,476,577], [2,28,274,308,331,476,577], [2,32,63,135,274,476,600], [2,32,135,274,308,476,577]]
 
 def C7_0 : List (List ℕ) := Q7_0.map decK
 
-def M7_0 : List (List ℕ) := [[20, 2, 5], [6, 17, 5], [64], [4], [1], [9], [1], [1], [1], [], [1], [1], [], [1], [1], [], [], [1], [1], [1], [1], [1], [1], [], [], [32], [32, 16], [32, 16], [32], [32, 16]]
+def M7_0 : List (List ℕ) := [[20, 2, 5], [6, 17, 5, 20], [64], [4], [1], [9], [1], [1], [1], [0], [1], [1], [0], [1], [1], [0], [0], [1], [1], [1], [1], [1], [1], [0], [0], [32], [32, 16], [32, 16], [32], [32, 16]]
 
 def Q7_1 : List (List ℕ) := [[2,32,135,274,327,356,577], [2,32,135,274,476,488,600], [2,32,135,274,476,497,577], [2,32,135,274,476,511,600], [2,42,63,213,274,476,600], [2,42,63,274,378,476,600], [2,63,67,135,274,476,600], [2,63,67,225,274,476,600], [2,63,67,274,476,525,600], [2,63,104,112,135,274,577], [2,63,104,126,135,274,600], [2,63,104,135,257,338,600], [2,63,104,135,274,278,577], [2,63,104,135,274,481,600], [2,63,104,135,282,476,600], [2,63,104,135,282,481,577], [2,63,104,135,282,511,577], [2,63,104,135,308,338,577], [2,63,104,230,257,338,577], [2,63,112,135,274,308,577], [2,63,126,135,274,476,600], [2,63,135,230,274,308,577], [2,63,135,274,308,358,577], [2,63,135,274,308,600], [2,63,135,274,308,619], [2,63,135,274,476,481,600], [2,63,135,308,338,577], [2,65,274,476,497,518,577], [2,67,135,223,274,476,577], [2,67,135,274,308,476,577]]
 
 def C7_1 : List (List ℕ) := Q7_1.map decK
 
-def M7_1 : List (List ℕ) := [[], [16], [16], [16], [1], [1], [32], [32], [16], [1], [], [1], [1], [], [32], [], [], [], [1], [32], [], [1], [], [5], [5], [], [8], [32], [], [32, 16]]
+def M7_1 : List (List ℕ) := [[0], [16], [16], [16], [1], [1], [32], [32], [16], [1], [0], [1], [1], [0], [32], [0], [0], [0], [1], [32], [0], [1], [0], [5], [5], [0], [8], [32], [0], [32, 16]]
 
 def Q7_2 : List (List ℕ) := [[2,67,135,274,476,481,600], [2,67,135,274,476,497,577], [2,67,135,274,476,511,600], [2,67,274,308,476,525,577], [2,67,274,476,481,525,600], [2,67,274,476,497,525,577], [2,67,274,476,511,525,577], [2,67,274,476,511,525,596], [2,67,274,476,511,525,600], [2,67,313,476,511,525,577], [2,73,274,476,511,525,577], [2,104,107,126,274,476,600], [2,104,107,274,278,476,577], [2,104,107,274,329,476,577], [2,104,107,274,476,481,600], [2,104,107,274,476,488,577], [2,104,107,282,476,511,577], [2,104,112,135,274,303,577], [2,104,112,135,274,476,600], [2,104,112,135,274,476,619], [2,104,114,282,476,511,577], [2,104,124,130,274,476,600], [2,104,124,135,274,464,600], [2,104,124,135,274,476,600], [2,104,126,129,274,476,600], [2,104,126,129,274,476,616], [2,104,126,130,274,476,600], [2,104,126,135,265,476,600], [2,104,126,135,274,464,600], [2,104,126,135,274,476,587]]
 
 def C7_2 : List (List ℕ) := Q7_2.map decK
 
-def M7_2 : List (List ℕ) := [[16], [16], [], [32, 16], [], [8], [], [], [], [32], [], [1], [32], [1], [1], [1], [16], [32], [32], [32], [16], [], [], [], [1], [1], [1], [], [], []]
+def M7_2 : List (List ℕ) := [[16], [16], [0], [32, 16], [0], [8], [0], [0], [0], [32], [0], [1], [32], [1], [1], [1], [16], [32], [32], [32], [16], [0], [0], [0], [1], [1], [1], [0], [0], [0]]
 
 def Q7_3 : List (List ℕ) := [[2,104,126,135,274,476,600], [2,104,126,135,274,476,615], [2,104,129,274,278,476,577], [2,104,129,274,329,476,577], [2,104,129,274,476,481,600], [2,104,129,274,476,481,616], [2,104,129,274,476,488,577], [2,104,129,282,476,511,577], [2,104,129,308,338,476,577], [2,104,130,274,476,481,600], [2,104,135,155,274,476,600], [2,104,135,189,338,476,577], [2,104,135,192,338,476,577], [2,104,135,198,274,476,577], [2,104,135,203,274,476,577], [2,104,135,205,274,476,577], [2,104,135,223,282,476,577], [2,104,135,239,282,476,577], [2,104,135,264,329,476,577], [2,104,135,264,476,488,577], [2,104,135,265,476,481,600], [2,104,135,274,276,278,577], [2,104,135,274,277,476,577], [2,104,135,274,278,476,577], [2,104,135,274,278,476,581], [2,104,135,274,278,476,600], [2,104,135,274,278,476,614], [2,104,135,274,278,476,617], [2,104,135,274,279,476,577], [2,104,135,274,303,304,577]]
 
 def C7_3 : List (List ℕ) := Q7_3.map decK
 
-def M7_3 : List (List ℕ) := [[], [], [32], [1], [1], [1], [1], [16], [1, 8], [1], [1], [1, 8], [1, 8], [1], [1], [1], [2, 8], [2], [1], [1], [1], [16], [32], [2], [2], [33], [2], [2], [2], [16]]
+def M7_3 : List (List ℕ) := [[0], [0], [32], [1], [1], [1], [1], [16], [1, 8], [1], [1], [1, 8], [1, 8], [1], [1], [1], [2, 8], [2], [1], [1], [1], [16], [32], [2], [2], [33], [2], [2], [2], [16]]
 
 def Q7_4 : List (List ℕ) := [[2,104,135,274,304,476,577], [2,104,135,274,324,476,577], [2,104,135,274,327,329,577], [2,104,135,274,328,476,577], [2,104,135,274,329,476,577], [2,104,135,274,329,476,600], [2,104,135,274,366,476,600], [2,104,135,274,401,476,577], [2,104,135,274,464,479,600], [2,104,135,274,464,481,600], [2,104,135,274,476,478,600], [2,104,135,274,476,479,600], [2,104,135,274,476,481,587], [2,104,135,274,476,481,600], [2,104,135,274,476,487,577], [2,104,135,274,476,488,577], [2,104,135,274,476,488,588], [2,104,135,274,476,488,600], [2,104,135,276,278,282,577], [2,104,135,276,282,308,577], [2,104,135,276,282,481,577], [2,104,135,276,282,511,577], [2,104,135,278,282,476,577], [2,104,135,278,338,476,577], [2,104,135,278,476,555,577], [2,104,135,279,282,476,577], [2,104,135,279,338,476,577], [2,104,135,282,308,476,577], [2,104,135,282,412,476,577], [2,104,135,282,476,481,600]]
 
 def C7_4 : List (List ℕ) := Q7_4.map decK
 
-def M7_4 : List (List ℕ) := [[2], [1], [1], [2], [1], [1], [1], [1], [1], [1], [1], [1], [1], [1], [2], [1], [1], [1], [8], [8, 32], [8], [8], [2], [1], [], [2], [1], [2, 16], [2], [16]]
+def M7_4 : List (List ℕ) := [[2], [1], [1], [2], [1], [1], [1], [1], [1], [1], [1], [1], [1], [1], [2], [1], [1], [1], [8], [8, 32], [8], [8], [2], [1], [0], [2], [1], [2, 16], [2], [16]]
 
 def Q7_5 : List (List ℕ) := [[2,104,135,282,476,488,577], [2,104,135,282,476,497,577], [2,104,135,282,476,511,577], [2,104,135,282,476,511,581], [2,104,135,282,476,511,600], [2,104,135,285,338,476,577], [2,104,135,294,338,476,577], [2,104,135,298,338,476,577], [2,104,135,303,308,338,577], [2,104,135,305,338,476,577], [2,104,135,306,338,476,577], [2,104,135,307,338,476,577], [2,104,135,308,327,338,577], [2,104,135,308,338,476,577], [2,104,135,308,338,476,600], [2,104,135,308,338,476,614], [2,104,135,308,338,476,619], [2,104,135,308,476,560,577], [2,104,135,313,476,511,577], [2,104,135,318,329,476,577], [2,104,135,318,476,488,577], [2,104,147,274,278,476,577], [2,104,147,308,338,476,577], [2,104,155,169,274,476,600], [2,104,169,274,284,476,577], [2,104,169,274,340,476,577], [2,104,169,274,476,481,600], [2,104,169,274,476,488,577], [2,104,169,287,476,511,577], [2,104,169,308,348,476,577]]
 
 def C7_5 : List (List ℕ) := Q7_5.map decK
 
-def M7_5 : List (List ℕ) := [[16], [2, 32], [16], [16], [16], [1], [1, 8], [1], [8, 16], [], [1, 8], [], [1, 8], [1, 8], [1], [1, 8], [1], [], [16], [1], [1], [2], [1, 8], [], [2], [1], [1], [1], [16], [1, 8]]
+def M7_5 : List (List ℕ) := [[16], [2, 32], [16], [16], [16], [1], [1, 8], [1], [8, 16], [0], [1, 8], [0], [1, 8], [1, 8], [1], [1, 8], [1], [0], [16], [1], [1], [2], [1, 8], [0], [2], [1], [1], [1], [16], [1, 8]]
 
 def Q7_6 : List (List ℕ) := [[2,104,198,201,274,476,577], [2,104,201,274,476,488,577], [2,104,230,274,329,476,577], [2,104,230,274,476,488,577], [2,104,230,282,476,511,577], [2,104,230,308,338,476,577], [2,104,260,274,476,481,577], [2,104,274,278,320,476,577], [2,104,274,278,331,476,577], [2,104,274,278,476,525,577], [2,104,274,297,378,476,577], [2,104,274,304,476,525,577], [2,104,274,329,332,476,577], [2,104,274,329,476,525,577], [2,104,274,329,476,549,577], [2,104,274,366,378,476,600], [2,104,274,378,442,476,577], [2,104,274,378,476,481,600], [2,104,274,378,476,488,577], [2,104,274,476,481,525,600], [2,104,274,476,488,525,577], [2,104,274,476,488,542,577], [2,104,282,476,511,525,577], [2,104,282,476,511,549,577], [2,104,300,378,476,511,577], [2,104,308,320,338,476,577], [2,104,308,331,338,476,577], [2,104,308,338,358,476,577], [2,104,308,338,476,525,577], [2,104,308,378,447,476,577]]
 
 def C7_6 : List (List ℕ) := Q7_6.map decK
 
-def M7_6 : List (List ℕ) := [[1], [1], [], [], [16], [1], [16], [2], [2], [16], [2], [2], [1], [1], [], [], [1], [1], [1], [1], [1], [], [32, 8], [], [16], [1, 4], [1, 4], [1], [1, 4], [1, 4]]
+def M7_6 : List (List ℕ) := [[1], [1], [0], [0], [16], [1], [16], [2], [2], [16], [2], [2], [1], [1], [0], [0], [1], [1], [1], [1], [1], [0], [32, 8], [0], [16], [1, 4], [1, 4], [1], [1, 4], [1, 4]]
 
 def Q7_7 : List (List ℕ) := [[2,104,308,476,525,560,577], [2,104,313,476,511,525,577]]
 
@@ -3804,636 +3911,636 @@ def C7_7 : List (List ℕ) := Q7_7.map decK
 
 def M7_7 : List (List ℕ) := [[1, 4], [32, 8]]
 
-def V7 : List (List ℕ) := C7_0 ++ (C7_1 ++ (C7_2 ++ (C7_3 ++ (C7_4 ++ (C7_5 ++ (C7_6 ++ (C7_7)))))))
+def W7 : List (List ℕ × List (List ℕ)) := [(decK [2,32,135,274,308,476,577], C7_0), (decK [2,67,135,274,308,476,577], C7_1), (decK [2,104,126,135,274,476,587], C7_2), (decK [2,104,135,274,303,304,577], C7_3), (decK [2,104,135,282,476,481,600], C7_4), (decK [2,104,169,308,348,476,577], C7_5), (decK [2,104,308,378,447,476,577], C7_6), (decK [2,104,313,476,511,525,577], C7_7)]
 
 def Q6_0 : List (List ℕ) := [[2,63,112,135,274,600], [2,63,112,135,274,619], [2,63,135,274,278,600], [2,63,135,282,481,600], [2,63,135,282,511,600], [2,63,135,308,338,600], [2,63,135,308,338,619], [2,63,230,308,338,577], [2,63,308,338,358,577]]
 
 def C6_0 : List (List ℕ) := Q6_0.map decK
 
-def M6_0 : List (List ℕ) := [[], [], [], [], [], [], [], [], []]
+def M6_0 : List (List ℕ) := [[0], [0], [0], [0], [0], [0], [0], [0], [0]]
 
-def V6 : List (List ℕ) := C6_0
+def W6 : List (List ℕ × List (List ℕ)) := [(decK [2,63,308,338,358,577], C6_0)]
 
-def V5 : List (List ℕ) := []
+def W5 : List (List ℕ × List (List ℕ)) := []
 
-theorem ok5 : ∀ key ∈ V5, deadK 5 key := by
-  unfold V5; exact all_dead_nil
+theorem okF5 : ∀ key ∈ flatB W5, deadK 5 key := by
+  unfold W5; exact dead_flat_nil
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv6_0 : chkLev 5 C6_0 M6_0 V5 = true := by decide +kernel
+theorem lv6_0 : chkLevB 5 C6_0 M6_0 W5 = true := by decide +kernel
 
-theorem ok6 : ∀ key ∈ V6, deadK 6 key := by
-  unfold V6; exact lev_sound 5 _ _ _ lv6_0 ok5
+theorem okF6 : ∀ key ∈ flatB W6, deadK 6 key := by
+  unfold W6; exact dead_flat_cons (lev_soundB 5 _ _ _ lv6_0 okF5) (dead_flat_nil)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv7_0 : chkLev 6 C7_0 M7_0 V6 = true := by decide +kernel
+theorem lv7_0 : chkLevB 6 C7_0 M7_0 W6 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv7_1 : chkLev 6 C7_1 M7_1 V6 = true := by decide +kernel
+theorem lv7_1 : chkLevB 6 C7_1 M7_1 W6 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv7_2 : chkLev 6 C7_2 M7_2 V6 = true := by decide +kernel
+theorem lv7_2 : chkLevB 6 C7_2 M7_2 W6 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv7_3 : chkLev 6 C7_3 M7_3 V6 = true := by decide +kernel
+theorem lv7_3 : chkLevB 6 C7_3 M7_3 W6 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv7_4 : chkLev 6 C7_4 M7_4 V6 = true := by decide +kernel
+theorem lv7_4 : chkLevB 6 C7_4 M7_4 W6 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv7_5 : chkLev 6 C7_5 M7_5 V6 = true := by decide +kernel
+theorem lv7_5 : chkLevB 6 C7_5 M7_5 W6 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv7_6 : chkLev 6 C7_6 M7_6 V6 = true := by decide +kernel
+theorem lv7_6 : chkLevB 6 C7_6 M7_6 W6 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv7_7 : chkLev 6 C7_7 M7_7 V6 = true := by decide +kernel
+theorem lv7_7 : chkLevB 6 C7_7 M7_7 W6 = true := by decide +kernel
 
-theorem ok7 : ∀ key ∈ V7, deadK 7 key := by
-  unfold V7; exact dead_app (lev_sound 6 _ _ _ lv7_0 ok6) (dead_app (lev_sound 6 _ _ _ lv7_1 ok6) (dead_app (lev_sound 6 _ _ _ lv7_2 ok6) (dead_app (lev_sound 6 _ _ _ lv7_3 ok6) (dead_app (lev_sound 6 _ _ _ lv7_4 ok6) (dead_app (lev_sound 6 _ _ _ lv7_5 ok6) (dead_app (lev_sound 6 _ _ _ lv7_6 ok6) (lev_sound 6 _ _ _ lv7_7 ok6)))))))
+theorem okF7 : ∀ key ∈ flatB W7, deadK 7 key := by
+  unfold W7; exact dead_flat_cons (lev_soundB 6 _ _ _ lv7_0 okF6) (dead_flat_cons (lev_soundB 6 _ _ _ lv7_1 okF6) (dead_flat_cons (lev_soundB 6 _ _ _ lv7_2 okF6) (dead_flat_cons (lev_soundB 6 _ _ _ lv7_3 okF6) (dead_flat_cons (lev_soundB 6 _ _ _ lv7_4 okF6) (dead_flat_cons (lev_soundB 6 _ _ _ lv7_5 okF6) (dead_flat_cons (lev_soundB 6 _ _ _ lv7_6 okF6) (dead_flat_cons (lev_soundB 6 _ _ _ lv7_7 okF6) (dead_flat_nil))))))))
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_0 : chkLev 7 C8_0 M8_0 V7 = true := by decide +kernel
+theorem lv8_0 : chkLevB 7 C8_0 M8_0 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_1 : chkLev 7 C8_1 M8_1 V7 = true := by decide +kernel
+theorem lv8_1 : chkLevB 7 C8_1 M8_1 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_2 : chkLev 7 C8_2 M8_2 V7 = true := by decide +kernel
+theorem lv8_2 : chkLevB 7 C8_2 M8_2 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_3 : chkLev 7 C8_3 M8_3 V7 = true := by decide +kernel
+theorem lv8_3 : chkLevB 7 C8_3 M8_3 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_4 : chkLev 7 C8_4 M8_4 V7 = true := by decide +kernel
+theorem lv8_4 : chkLevB 7 C8_4 M8_4 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_5 : chkLev 7 C8_5 M8_5 V7 = true := by decide +kernel
+theorem lv8_5 : chkLevB 7 C8_5 M8_5 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_6 : chkLev 7 C8_6 M8_6 V7 = true := by decide +kernel
+theorem lv8_6 : chkLevB 7 C8_6 M8_6 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_7 : chkLev 7 C8_7 M8_7 V7 = true := by decide +kernel
+theorem lv8_7 : chkLevB 7 C8_7 M8_7 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_8 : chkLev 7 C8_8 M8_8 V7 = true := by decide +kernel
+theorem lv8_8 : chkLevB 7 C8_8 M8_8 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_9 : chkLev 7 C8_9 M8_9 V7 = true := by decide +kernel
+theorem lv8_9 : chkLevB 7 C8_9 M8_9 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_10 : chkLev 7 C8_10 M8_10 V7 = true := by decide +kernel
+theorem lv8_10 : chkLevB 7 C8_10 M8_10 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_11 : chkLev 7 C8_11 M8_11 V7 = true := by decide +kernel
+theorem lv8_11 : chkLevB 7 C8_11 M8_11 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_12 : chkLev 7 C8_12 M8_12 V7 = true := by decide +kernel
+theorem lv8_12 : chkLevB 7 C8_12 M8_12 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_13 : chkLev 7 C8_13 M8_13 V7 = true := by decide +kernel
+theorem lv8_13 : chkLevB 7 C8_13 M8_13 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_14 : chkLev 7 C8_14 M8_14 V7 = true := by decide +kernel
+theorem lv8_14 : chkLevB 7 C8_14 M8_14 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_15 : chkLev 7 C8_15 M8_15 V7 = true := by decide +kernel
+theorem lv8_15 : chkLevB 7 C8_15 M8_15 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_16 : chkLev 7 C8_16 M8_16 V7 = true := by decide +kernel
+theorem lv8_16 : chkLevB 7 C8_16 M8_16 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_17 : chkLev 7 C8_17 M8_17 V7 = true := by decide +kernel
+theorem lv8_17 : chkLevB 7 C8_17 M8_17 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_18 : chkLev 7 C8_18 M8_18 V7 = true := by decide +kernel
+theorem lv8_18 : chkLevB 7 C8_18 M8_18 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_19 : chkLev 7 C8_19 M8_19 V7 = true := by decide +kernel
+theorem lv8_19 : chkLevB 7 C8_19 M8_19 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_20 : chkLev 7 C8_20 M8_20 V7 = true := by decide +kernel
+theorem lv8_20 : chkLevB 7 C8_20 M8_20 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_21 : chkLev 7 C8_21 M8_21 V7 = true := by decide +kernel
+theorem lv8_21 : chkLevB 7 C8_21 M8_21 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_22 : chkLev 7 C8_22 M8_22 V7 = true := by decide +kernel
+theorem lv8_22 : chkLevB 7 C8_22 M8_22 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_23 : chkLev 7 C8_23 M8_23 V7 = true := by decide +kernel
+theorem lv8_23 : chkLevB 7 C8_23 M8_23 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_24 : chkLev 7 C8_24 M8_24 V7 = true := by decide +kernel
+theorem lv8_24 : chkLevB 7 C8_24 M8_24 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_25 : chkLev 7 C8_25 M8_25 V7 = true := by decide +kernel
+theorem lv8_25 : chkLevB 7 C8_25 M8_25 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_26 : chkLev 7 C8_26 M8_26 V7 = true := by decide +kernel
+theorem lv8_26 : chkLevB 7 C8_26 M8_26 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_27 : chkLev 7 C8_27 M8_27 V7 = true := by decide +kernel
+theorem lv8_27 : chkLevB 7 C8_27 M8_27 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_28 : chkLev 7 C8_28 M8_28 V7 = true := by decide +kernel
+theorem lv8_28 : chkLevB 7 C8_28 M8_28 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_29 : chkLev 7 C8_29 M8_29 V7 = true := by decide +kernel
+theorem lv8_29 : chkLevB 7 C8_29 M8_29 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_30 : chkLev 7 C8_30 M8_30 V7 = true := by decide +kernel
+theorem lv8_30 : chkLevB 7 C8_30 M8_30 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_31 : chkLev 7 C8_31 M8_31 V7 = true := by decide +kernel
+theorem lv8_31 : chkLevB 7 C8_31 M8_31 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_32 : chkLev 7 C8_32 M8_32 V7 = true := by decide +kernel
+theorem lv8_32 : chkLevB 7 C8_32 M8_32 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_33 : chkLev 7 C8_33 M8_33 V7 = true := by decide +kernel
+theorem lv8_33 : chkLevB 7 C8_33 M8_33 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_34 : chkLev 7 C8_34 M8_34 V7 = true := by decide +kernel
+theorem lv8_34 : chkLevB 7 C8_34 M8_34 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_35 : chkLev 7 C8_35 M8_35 V7 = true := by decide +kernel
+theorem lv8_35 : chkLevB 7 C8_35 M8_35 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_36 : chkLev 7 C8_36 M8_36 V7 = true := by decide +kernel
+theorem lv8_36 : chkLevB 7 C8_36 M8_36 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_37 : chkLev 7 C8_37 M8_37 V7 = true := by decide +kernel
+theorem lv8_37 : chkLevB 7 C8_37 M8_37 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_38 : chkLev 7 C8_38 M8_38 V7 = true := by decide +kernel
+theorem lv8_38 : chkLevB 7 C8_38 M8_38 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_39 : chkLev 7 C8_39 M8_39 V7 = true := by decide +kernel
+theorem lv8_39 : chkLevB 7 C8_39 M8_39 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_40 : chkLev 7 C8_40 M8_40 V7 = true := by decide +kernel
+theorem lv8_40 : chkLevB 7 C8_40 M8_40 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_41 : chkLev 7 C8_41 M8_41 V7 = true := by decide +kernel
+theorem lv8_41 : chkLevB 7 C8_41 M8_41 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_42 : chkLev 7 C8_42 M8_42 V7 = true := by decide +kernel
+theorem lv8_42 : chkLevB 7 C8_42 M8_42 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_43 : chkLev 7 C8_43 M8_43 V7 = true := by decide +kernel
+theorem lv8_43 : chkLevB 7 C8_43 M8_43 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_44 : chkLev 7 C8_44 M8_44 V7 = true := by decide +kernel
+theorem lv8_44 : chkLevB 7 C8_44 M8_44 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_45 : chkLev 7 C8_45 M8_45 V7 = true := by decide +kernel
+theorem lv8_45 : chkLevB 7 C8_45 M8_45 W7 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv8_46 : chkLev 7 C8_46 M8_46 V7 = true := by decide +kernel
+theorem lv8_46 : chkLevB 7 C8_46 M8_46 W7 = true := by decide +kernel
 
-theorem ok8 : ∀ key ∈ V8, deadK 8 key := by
-  unfold V8; exact dead_app (lev_sound 7 _ _ _ lv8_0 ok7) (dead_app (lev_sound 7 _ _ _ lv8_1 ok7) (dead_app (lev_sound 7 _ _ _ lv8_2 ok7) (dead_app (lev_sound 7 _ _ _ lv8_3 ok7) (dead_app (lev_sound 7 _ _ _ lv8_4 ok7) (dead_app (lev_sound 7 _ _ _ lv8_5 ok7) (dead_app (lev_sound 7 _ _ _ lv8_6 ok7) (dead_app (lev_sound 7 _ _ _ lv8_7 ok7) (dead_app (lev_sound 7 _ _ _ lv8_8 ok7) (dead_app (lev_sound 7 _ _ _ lv8_9 ok7) (dead_app (lev_sound 7 _ _ _ lv8_10 ok7) (dead_app (lev_sound 7 _ _ _ lv8_11 ok7) (dead_app (lev_sound 7 _ _ _ lv8_12 ok7) (dead_app (lev_sound 7 _ _ _ lv8_13 ok7) (dead_app (lev_sound 7 _ _ _ lv8_14 ok7) (dead_app (lev_sound 7 _ _ _ lv8_15 ok7) (dead_app (lev_sound 7 _ _ _ lv8_16 ok7) (dead_app (lev_sound 7 _ _ _ lv8_17 ok7) (dead_app (lev_sound 7 _ _ _ lv8_18 ok7) (dead_app (lev_sound 7 _ _ _ lv8_19 ok7) (dead_app (lev_sound 7 _ _ _ lv8_20 ok7) (dead_app (lev_sound 7 _ _ _ lv8_21 ok7) (dead_app (lev_sound 7 _ _ _ lv8_22 ok7) (dead_app (lev_sound 7 _ _ _ lv8_23 ok7) (dead_app (lev_sound 7 _ _ _ lv8_24 ok7) (dead_app (lev_sound 7 _ _ _ lv8_25 ok7) (dead_app (lev_sound 7 _ _ _ lv8_26 ok7) (dead_app (lev_sound 7 _ _ _ lv8_27 ok7) (dead_app (lev_sound 7 _ _ _ lv8_28 ok7) (dead_app (lev_sound 7 _ _ _ lv8_29 ok7) (dead_app (lev_sound 7 _ _ _ lv8_30 ok7) (dead_app (lev_sound 7 _ _ _ lv8_31 ok7) (dead_app (lev_sound 7 _ _ _ lv8_32 ok7) (dead_app (lev_sound 7 _ _ _ lv8_33 ok7) (dead_app (lev_sound 7 _ _ _ lv8_34 ok7) (dead_app (lev_sound 7 _ _ _ lv8_35 ok7) (dead_app (lev_sound 7 _ _ _ lv8_36 ok7) (dead_app (lev_sound 7 _ _ _ lv8_37 ok7) (dead_app (lev_sound 7 _ _ _ lv8_38 ok7) (dead_app (lev_sound 7 _ _ _ lv8_39 ok7) (dead_app (lev_sound 7 _ _ _ lv8_40 ok7) (dead_app (lev_sound 7 _ _ _ lv8_41 ok7) (dead_app (lev_sound 7 _ _ _ lv8_42 ok7) (dead_app (lev_sound 7 _ _ _ lv8_43 ok7) (dead_app (lev_sound 7 _ _ _ lv8_44 ok7) (dead_app (lev_sound 7 _ _ _ lv8_45 ok7) (lev_sound 7 _ _ _ lv8_46 ok7))))))))))))))))))))))))))))))))))))))))))))))
+theorem okF8 : ∀ key ∈ flatB W8, deadK 8 key := by
+  unfold W8; exact dead_flat_cons (lev_soundB 7 _ _ _ lv8_0 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_1 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_2 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_3 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_4 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_5 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_6 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_7 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_8 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_9 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_10 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_11 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_12 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_13 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_14 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_15 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_16 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_17 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_18 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_19 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_20 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_21 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_22 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_23 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_24 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_25 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_26 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_27 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_28 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_29 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_30 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_31 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_32 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_33 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_34 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_35 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_36 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_37 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_38 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_39 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_40 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_41 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_42 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_43 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_44 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_45 okF7) (dead_flat_cons (lev_soundB 7 _ _ _ lv8_46 okF7) (dead_flat_nil)))))))))))))))))))))))))))))))))))))))))))))))
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_0 : chkLev 8 C9_0 M9_0 V8 = true := by decide +kernel
+theorem lv9_0 : chkLevB 8 C9_0 M9_0 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_1 : chkLev 8 C9_1 M9_1 V8 = true := by decide +kernel
+theorem lv9_1 : chkLevB 8 C9_1 M9_1 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_2 : chkLev 8 C9_2 M9_2 V8 = true := by decide +kernel
+theorem lv9_2 : chkLevB 8 C9_2 M9_2 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_3 : chkLev 8 C9_3 M9_3 V8 = true := by decide +kernel
+theorem lv9_3 : chkLevB 8 C9_3 M9_3 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_4 : chkLev 8 C9_4 M9_4 V8 = true := by decide +kernel
+theorem lv9_4 : chkLevB 8 C9_4 M9_4 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_5 : chkLev 8 C9_5 M9_5 V8 = true := by decide +kernel
+theorem lv9_5 : chkLevB 8 C9_5 M9_5 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_6 : chkLev 8 C9_6 M9_6 V8 = true := by decide +kernel
+theorem lv9_6 : chkLevB 8 C9_6 M9_6 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_7 : chkLev 8 C9_7 M9_7 V8 = true := by decide +kernel
+theorem lv9_7 : chkLevB 8 C9_7 M9_7 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_8 : chkLev 8 C9_8 M9_8 V8 = true := by decide +kernel
+theorem lv9_8 : chkLevB 8 C9_8 M9_8 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_9 : chkLev 8 C9_9 M9_9 V8 = true := by decide +kernel
+theorem lv9_9 : chkLevB 8 C9_9 M9_9 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_10 : chkLev 8 C9_10 M9_10 V8 = true := by decide +kernel
+theorem lv9_10 : chkLevB 8 C9_10 M9_10 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_11 : chkLev 8 C9_11 M9_11 V8 = true := by decide +kernel
+theorem lv9_11 : chkLevB 8 C9_11 M9_11 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_12 : chkLev 8 C9_12 M9_12 V8 = true := by decide +kernel
+theorem lv9_12 : chkLevB 8 C9_12 M9_12 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_13 : chkLev 8 C9_13 M9_13 V8 = true := by decide +kernel
+theorem lv9_13 : chkLevB 8 C9_13 M9_13 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_14 : chkLev 8 C9_14 M9_14 V8 = true := by decide +kernel
+theorem lv9_14 : chkLevB 8 C9_14 M9_14 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_15 : chkLev 8 C9_15 M9_15 V8 = true := by decide +kernel
+theorem lv9_15 : chkLevB 8 C9_15 M9_15 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_16 : chkLev 8 C9_16 M9_16 V8 = true := by decide +kernel
+theorem lv9_16 : chkLevB 8 C9_16 M9_16 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_17 : chkLev 8 C9_17 M9_17 V8 = true := by decide +kernel
+theorem lv9_17 : chkLevB 8 C9_17 M9_17 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_18 : chkLev 8 C9_18 M9_18 V8 = true := by decide +kernel
+theorem lv9_18 : chkLevB 8 C9_18 M9_18 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_19 : chkLev 8 C9_19 M9_19 V8 = true := by decide +kernel
+theorem lv9_19 : chkLevB 8 C9_19 M9_19 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_20 : chkLev 8 C9_20 M9_20 V8 = true := by decide +kernel
+theorem lv9_20 : chkLevB 8 C9_20 M9_20 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_21 : chkLev 8 C9_21 M9_21 V8 = true := by decide +kernel
+theorem lv9_21 : chkLevB 8 C9_21 M9_21 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_22 : chkLev 8 C9_22 M9_22 V8 = true := by decide +kernel
+theorem lv9_22 : chkLevB 8 C9_22 M9_22 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_23 : chkLev 8 C9_23 M9_23 V8 = true := by decide +kernel
+theorem lv9_23 : chkLevB 8 C9_23 M9_23 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_24 : chkLev 8 C9_24 M9_24 V8 = true := by decide +kernel
+theorem lv9_24 : chkLevB 8 C9_24 M9_24 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_25 : chkLev 8 C9_25 M9_25 V8 = true := by decide +kernel
+theorem lv9_25 : chkLevB 8 C9_25 M9_25 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_26 : chkLev 8 C9_26 M9_26 V8 = true := by decide +kernel
+theorem lv9_26 : chkLevB 8 C9_26 M9_26 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_27 : chkLev 8 C9_27 M9_27 V8 = true := by decide +kernel
+theorem lv9_27 : chkLevB 8 C9_27 M9_27 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_28 : chkLev 8 C9_28 M9_28 V8 = true := by decide +kernel
+theorem lv9_28 : chkLevB 8 C9_28 M9_28 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_29 : chkLev 8 C9_29 M9_29 V8 = true := by decide +kernel
+theorem lv9_29 : chkLevB 8 C9_29 M9_29 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_30 : chkLev 8 C9_30 M9_30 V8 = true := by decide +kernel
+theorem lv9_30 : chkLevB 8 C9_30 M9_30 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_31 : chkLev 8 C9_31 M9_31 V8 = true := by decide +kernel
+theorem lv9_31 : chkLevB 8 C9_31 M9_31 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_32 : chkLev 8 C9_32 M9_32 V8 = true := by decide +kernel
+theorem lv9_32 : chkLevB 8 C9_32 M9_32 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_33 : chkLev 8 C9_33 M9_33 V8 = true := by decide +kernel
+theorem lv9_33 : chkLevB 8 C9_33 M9_33 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_34 : chkLev 8 C9_34 M9_34 V8 = true := by decide +kernel
+theorem lv9_34 : chkLevB 8 C9_34 M9_34 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_35 : chkLev 8 C9_35 M9_35 V8 = true := by decide +kernel
+theorem lv9_35 : chkLevB 8 C9_35 M9_35 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_36 : chkLev 8 C9_36 M9_36 V8 = true := by decide +kernel
+theorem lv9_36 : chkLevB 8 C9_36 M9_36 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_37 : chkLev 8 C9_37 M9_37 V8 = true := by decide +kernel
+theorem lv9_37 : chkLevB 8 C9_37 M9_37 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_38 : chkLev 8 C9_38 M9_38 V8 = true := by decide +kernel
+theorem lv9_38 : chkLevB 8 C9_38 M9_38 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_39 : chkLev 8 C9_39 M9_39 V8 = true := by decide +kernel
+theorem lv9_39 : chkLevB 8 C9_39 M9_39 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_40 : chkLev 8 C9_40 M9_40 V8 = true := by decide +kernel
+theorem lv9_40 : chkLevB 8 C9_40 M9_40 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_41 : chkLev 8 C9_41 M9_41 V8 = true := by decide +kernel
+theorem lv9_41 : chkLevB 8 C9_41 M9_41 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_42 : chkLev 8 C9_42 M9_42 V8 = true := by decide +kernel
+theorem lv9_42 : chkLevB 8 C9_42 M9_42 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_43 : chkLev 8 C9_43 M9_43 V8 = true := by decide +kernel
+theorem lv9_43 : chkLevB 8 C9_43 M9_43 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_44 : chkLev 8 C9_44 M9_44 V8 = true := by decide +kernel
+theorem lv9_44 : chkLevB 8 C9_44 M9_44 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_45 : chkLev 8 C9_45 M9_45 V8 = true := by decide +kernel
+theorem lv9_45 : chkLevB 8 C9_45 M9_45 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_46 : chkLev 8 C9_46 M9_46 V8 = true := by decide +kernel
+theorem lv9_46 : chkLevB 8 C9_46 M9_46 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_47 : chkLev 8 C9_47 M9_47 V8 = true := by decide +kernel
+theorem lv9_47 : chkLevB 8 C9_47 M9_47 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_48 : chkLev 8 C9_48 M9_48 V8 = true := by decide +kernel
+theorem lv9_48 : chkLevB 8 C9_48 M9_48 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_49 : chkLev 8 C9_49 M9_49 V8 = true := by decide +kernel
+theorem lv9_49 : chkLevB 8 C9_49 M9_49 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_50 : chkLev 8 C9_50 M9_50 V8 = true := by decide +kernel
+theorem lv9_50 : chkLevB 8 C9_50 M9_50 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_51 : chkLev 8 C9_51 M9_51 V8 = true := by decide +kernel
+theorem lv9_51 : chkLevB 8 C9_51 M9_51 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_52 : chkLev 8 C9_52 M9_52 V8 = true := by decide +kernel
+theorem lv9_52 : chkLevB 8 C9_52 M9_52 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_53 : chkLev 8 C9_53 M9_53 V8 = true := by decide +kernel
+theorem lv9_53 : chkLevB 8 C9_53 M9_53 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_54 : chkLev 8 C9_54 M9_54 V8 = true := by decide +kernel
+theorem lv9_54 : chkLevB 8 C9_54 M9_54 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_55 : chkLev 8 C9_55 M9_55 V8 = true := by decide +kernel
+theorem lv9_55 : chkLevB 8 C9_55 M9_55 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_56 : chkLev 8 C9_56 M9_56 V8 = true := by decide +kernel
+theorem lv9_56 : chkLevB 8 C9_56 M9_56 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_57 : chkLev 8 C9_57 M9_57 V8 = true := by decide +kernel
+theorem lv9_57 : chkLevB 8 C9_57 M9_57 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_58 : chkLev 8 C9_58 M9_58 V8 = true := by decide +kernel
+theorem lv9_58 : chkLevB 8 C9_58 M9_58 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_59 : chkLev 8 C9_59 M9_59 V8 = true := by decide +kernel
+theorem lv9_59 : chkLevB 8 C9_59 M9_59 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_60 : chkLev 8 C9_60 M9_60 V8 = true := by decide +kernel
+theorem lv9_60 : chkLevB 8 C9_60 M9_60 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_61 : chkLev 8 C9_61 M9_61 V8 = true := by decide +kernel
+theorem lv9_61 : chkLevB 8 C9_61 M9_61 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_62 : chkLev 8 C9_62 M9_62 V8 = true := by decide +kernel
+theorem lv9_62 : chkLevB 8 C9_62 M9_62 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_63 : chkLev 8 C9_63 M9_63 V8 = true := by decide +kernel
+theorem lv9_63 : chkLevB 8 C9_63 M9_63 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_64 : chkLev 8 C9_64 M9_64 V8 = true := by decide +kernel
+theorem lv9_64 : chkLevB 8 C9_64 M9_64 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_65 : chkLev 8 C9_65 M9_65 V8 = true := by decide +kernel
+theorem lv9_65 : chkLevB 8 C9_65 M9_65 W8 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv9_66 : chkLev 8 C9_66 M9_66 V8 = true := by decide +kernel
+theorem lv9_66 : chkLevB 8 C9_66 M9_66 W8 = true := by decide +kernel
 
-theorem ok9 : ∀ key ∈ V9, deadK 9 key := by
-  unfold V9; exact dead_app (lev_sound 8 _ _ _ lv9_0 ok8) (dead_app (lev_sound 8 _ _ _ lv9_1 ok8) (dead_app (lev_sound 8 _ _ _ lv9_2 ok8) (dead_app (lev_sound 8 _ _ _ lv9_3 ok8) (dead_app (lev_sound 8 _ _ _ lv9_4 ok8) (dead_app (lev_sound 8 _ _ _ lv9_5 ok8) (dead_app (lev_sound 8 _ _ _ lv9_6 ok8) (dead_app (lev_sound 8 _ _ _ lv9_7 ok8) (dead_app (lev_sound 8 _ _ _ lv9_8 ok8) (dead_app (lev_sound 8 _ _ _ lv9_9 ok8) (dead_app (lev_sound 8 _ _ _ lv9_10 ok8) (dead_app (lev_sound 8 _ _ _ lv9_11 ok8) (dead_app (lev_sound 8 _ _ _ lv9_12 ok8) (dead_app (lev_sound 8 _ _ _ lv9_13 ok8) (dead_app (lev_sound 8 _ _ _ lv9_14 ok8) (dead_app (lev_sound 8 _ _ _ lv9_15 ok8) (dead_app (lev_sound 8 _ _ _ lv9_16 ok8) (dead_app (lev_sound 8 _ _ _ lv9_17 ok8) (dead_app (lev_sound 8 _ _ _ lv9_18 ok8) (dead_app (lev_sound 8 _ _ _ lv9_19 ok8) (dead_app (lev_sound 8 _ _ _ lv9_20 ok8) (dead_app (lev_sound 8 _ _ _ lv9_21 ok8) (dead_app (lev_sound 8 _ _ _ lv9_22 ok8) (dead_app (lev_sound 8 _ _ _ lv9_23 ok8) (dead_app (lev_sound 8 _ _ _ lv9_24 ok8) (dead_app (lev_sound 8 _ _ _ lv9_25 ok8) (dead_app (lev_sound 8 _ _ _ lv9_26 ok8) (dead_app (lev_sound 8 _ _ _ lv9_27 ok8) (dead_app (lev_sound 8 _ _ _ lv9_28 ok8) (dead_app (lev_sound 8 _ _ _ lv9_29 ok8) (dead_app (lev_sound 8 _ _ _ lv9_30 ok8) (dead_app (lev_sound 8 _ _ _ lv9_31 ok8) (dead_app (lev_sound 8 _ _ _ lv9_32 ok8) (dead_app (lev_sound 8 _ _ _ lv9_33 ok8) (dead_app (lev_sound 8 _ _ _ lv9_34 ok8) (dead_app (lev_sound 8 _ _ _ lv9_35 ok8) (dead_app (lev_sound 8 _ _ _ lv9_36 ok8) (dead_app (lev_sound 8 _ _ _ lv9_37 ok8) (dead_app (lev_sound 8 _ _ _ lv9_38 ok8) (dead_app (lev_sound 8 _ _ _ lv9_39 ok8) (dead_app (lev_sound 8 _ _ _ lv9_40 ok8) (dead_app (lev_sound 8 _ _ _ lv9_41 ok8) (dead_app (lev_sound 8 _ _ _ lv9_42 ok8) (dead_app (lev_sound 8 _ _ _ lv9_43 ok8) (dead_app (lev_sound 8 _ _ _ lv9_44 ok8) (dead_app (lev_sound 8 _ _ _ lv9_45 ok8) (dead_app (lev_sound 8 _ _ _ lv9_46 ok8) (dead_app (lev_sound 8 _ _ _ lv9_47 ok8) (dead_app (lev_sound 8 _ _ _ lv9_48 ok8) (dead_app (lev_sound 8 _ _ _ lv9_49 ok8) (dead_app (lev_sound 8 _ _ _ lv9_50 ok8) (dead_app (lev_sound 8 _ _ _ lv9_51 ok8) (dead_app (lev_sound 8 _ _ _ lv9_52 ok8) (dead_app (lev_sound 8 _ _ _ lv9_53 ok8) (dead_app (lev_sound 8 _ _ _ lv9_54 ok8) (dead_app (lev_sound 8 _ _ _ lv9_55 ok8) (dead_app (lev_sound 8 _ _ _ lv9_56 ok8) (dead_app (lev_sound 8 _ _ _ lv9_57 ok8) (dead_app (lev_sound 8 _ _ _ lv9_58 ok8) (dead_app (lev_sound 8 _ _ _ lv9_59 ok8) (dead_app (lev_sound 8 _ _ _ lv9_60 ok8) (dead_app (lev_sound 8 _ _ _ lv9_61 ok8) (dead_app (lev_sound 8 _ _ _ lv9_62 ok8) (dead_app (lev_sound 8 _ _ _ lv9_63 ok8) (dead_app (lev_sound 8 _ _ _ lv9_64 ok8) (dead_app (lev_sound 8 _ _ _ lv9_65 ok8) (lev_sound 8 _ _ _ lv9_66 ok8))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+theorem okF9 : ∀ key ∈ flatB W9, deadK 9 key := by
+  unfold W9; exact dead_flat_cons (lev_soundB 8 _ _ _ lv9_0 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_1 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_2 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_3 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_4 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_5 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_6 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_7 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_8 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_9 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_10 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_11 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_12 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_13 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_14 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_15 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_16 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_17 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_18 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_19 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_20 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_21 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_22 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_23 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_24 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_25 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_26 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_27 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_28 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_29 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_30 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_31 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_32 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_33 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_34 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_35 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_36 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_37 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_38 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_39 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_40 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_41 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_42 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_43 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_44 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_45 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_46 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_47 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_48 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_49 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_50 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_51 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_52 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_53 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_54 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_55 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_56 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_57 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_58 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_59 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_60 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_61 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_62 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_63 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_64 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_65 okF8) (dead_flat_cons (lev_soundB 8 _ _ _ lv9_66 okF8) (dead_flat_nil)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv10_0 : chkLev 9 C10_0 M10_0 V9 = true := by decide +kernel
+theorem lv10_0 : chkLevB 9 C10_0 M10_0 W9 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv10_1 : chkLev 9 C10_1 M10_1 V9 = true := by decide +kernel
+theorem lv10_1 : chkLevB 9 C10_1 M10_1 W9 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv10_2 : chkLev 9 C10_2 M10_2 V9 = true := by decide +kernel
+theorem lv10_2 : chkLevB 9 C10_2 M10_2 W9 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv10_3 : chkLev 9 C10_3 M10_3 V9 = true := by decide +kernel
+theorem lv10_3 : chkLevB 9 C10_3 M10_3 W9 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv10_4 : chkLev 9 C10_4 M10_4 V9 = true := by decide +kernel
+theorem lv10_4 : chkLevB 9 C10_4 M10_4 W9 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv10_5 : chkLev 9 C10_5 M10_5 V9 = true := by decide +kernel
+theorem lv10_5 : chkLevB 9 C10_5 M10_5 W9 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv10_6 : chkLev 9 C10_6 M10_6 V9 = true := by decide +kernel
+theorem lv10_6 : chkLevB 9 C10_6 M10_6 W9 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv10_7 : chkLev 9 C10_7 M10_7 V9 = true := by decide +kernel
+theorem lv10_7 : chkLevB 9 C10_7 M10_7 W9 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv10_8 : chkLev 9 C10_8 M10_8 V9 = true := by decide +kernel
+theorem lv10_8 : chkLevB 9 C10_8 M10_8 W9 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv10_9 : chkLev 9 C10_9 M10_9 V9 = true := by decide +kernel
+theorem lv10_9 : chkLevB 9 C10_9 M10_9 W9 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv10_10 : chkLev 9 C10_10 M10_10 V9 = true := by decide +kernel
+theorem lv10_10 : chkLevB 9 C10_10 M10_10 W9 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv10_11 : chkLev 9 C10_11 M10_11 V9 = true := by decide +kernel
+theorem lv10_11 : chkLevB 9 C10_11 M10_11 W9 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv10_12 : chkLev 9 C10_12 M10_12 V9 = true := by decide +kernel
+theorem lv10_12 : chkLevB 9 C10_12 M10_12 W9 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv10_13 : chkLev 9 C10_13 M10_13 V9 = true := by decide +kernel
+theorem lv10_13 : chkLevB 9 C10_13 M10_13 W9 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv10_14 : chkLev 9 C10_14 M10_14 V9 = true := by decide +kernel
+theorem lv10_14 : chkLevB 9 C10_14 M10_14 W9 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv10_15 : chkLev 9 C10_15 M10_15 V9 = true := by decide +kernel
+theorem lv10_15 : chkLevB 9 C10_15 M10_15 W9 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv10_16 : chkLev 9 C10_16 M10_16 V9 = true := by decide +kernel
+theorem lv10_16 : chkLevB 9 C10_16 M10_16 W9 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv10_17 : chkLev 9 C10_17 M10_17 V9 = true := by decide +kernel
+theorem lv10_17 : chkLevB 9 C10_17 M10_17 W9 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv10_18 : chkLev 9 C10_18 M10_18 V9 = true := by decide +kernel
+theorem lv10_18 : chkLevB 9 C10_18 M10_18 W9 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv10_19 : chkLev 9 C10_19 M10_19 V9 = true := by decide +kernel
+theorem lv10_19 : chkLevB 9 C10_19 M10_19 W9 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv10_20 : chkLev 9 C10_20 M10_20 V9 = true := by decide +kernel
+theorem lv10_20 : chkLevB 9 C10_20 M10_20 W9 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv10_21 : chkLev 9 C10_21 M10_21 V9 = true := by decide +kernel
+theorem lv10_21 : chkLevB 9 C10_21 M10_21 W9 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv10_22 : chkLev 9 C10_22 M10_22 V9 = true := by decide +kernel
+theorem lv10_22 : chkLevB 9 C10_22 M10_22 W9 = true := by decide +kernel
 
-theorem ok10 : ∀ key ∈ V10, deadK 10 key := by
-  unfold V10; exact dead_app (lev_sound 9 _ _ _ lv10_0 ok9) (dead_app (lev_sound 9 _ _ _ lv10_1 ok9) (dead_app (lev_sound 9 _ _ _ lv10_2 ok9) (dead_app (lev_sound 9 _ _ _ lv10_3 ok9) (dead_app (lev_sound 9 _ _ _ lv10_4 ok9) (dead_app (lev_sound 9 _ _ _ lv10_5 ok9) (dead_app (lev_sound 9 _ _ _ lv10_6 ok9) (dead_app (lev_sound 9 _ _ _ lv10_7 ok9) (dead_app (lev_sound 9 _ _ _ lv10_8 ok9) (dead_app (lev_sound 9 _ _ _ lv10_9 ok9) (dead_app (lev_sound 9 _ _ _ lv10_10 ok9) (dead_app (lev_sound 9 _ _ _ lv10_11 ok9) (dead_app (lev_sound 9 _ _ _ lv10_12 ok9) (dead_app (lev_sound 9 _ _ _ lv10_13 ok9) (dead_app (lev_sound 9 _ _ _ lv10_14 ok9) (dead_app (lev_sound 9 _ _ _ lv10_15 ok9) (dead_app (lev_sound 9 _ _ _ lv10_16 ok9) (dead_app (lev_sound 9 _ _ _ lv10_17 ok9) (dead_app (lev_sound 9 _ _ _ lv10_18 ok9) (dead_app (lev_sound 9 _ _ _ lv10_19 ok9) (dead_app (lev_sound 9 _ _ _ lv10_20 ok9) (dead_app (lev_sound 9 _ _ _ lv10_21 ok9) (lev_sound 9 _ _ _ lv10_22 ok9))))))))))))))))))))))
+theorem okF10 : ∀ key ∈ flatB W10, deadK 10 key := by
+  unfold W10; exact dead_flat_cons (lev_soundB 9 _ _ _ lv10_0 okF9) (dead_flat_cons (lev_soundB 9 _ _ _ lv10_1 okF9) (dead_flat_cons (lev_soundB 9 _ _ _ lv10_2 okF9) (dead_flat_cons (lev_soundB 9 _ _ _ lv10_3 okF9) (dead_flat_cons (lev_soundB 9 _ _ _ lv10_4 okF9) (dead_flat_cons (lev_soundB 9 _ _ _ lv10_5 okF9) (dead_flat_cons (lev_soundB 9 _ _ _ lv10_6 okF9) (dead_flat_cons (lev_soundB 9 _ _ _ lv10_7 okF9) (dead_flat_cons (lev_soundB 9 _ _ _ lv10_8 okF9) (dead_flat_cons (lev_soundB 9 _ _ _ lv10_9 okF9) (dead_flat_cons (lev_soundB 9 _ _ _ lv10_10 okF9) (dead_flat_cons (lev_soundB 9 _ _ _ lv10_11 okF9) (dead_flat_cons (lev_soundB 9 _ _ _ lv10_12 okF9) (dead_flat_cons (lev_soundB 9 _ _ _ lv10_13 okF9) (dead_flat_cons (lev_soundB 9 _ _ _ lv10_14 okF9) (dead_flat_cons (lev_soundB 9 _ _ _ lv10_15 okF9) (dead_flat_cons (lev_soundB 9 _ _ _ lv10_16 okF9) (dead_flat_cons (lev_soundB 9 _ _ _ lv10_17 okF9) (dead_flat_cons (lev_soundB 9 _ _ _ lv10_18 okF9) (dead_flat_cons (lev_soundB 9 _ _ _ lv10_19 okF9) (dead_flat_cons (lev_soundB 9 _ _ _ lv10_20 okF9) (dead_flat_cons (lev_soundB 9 _ _ _ lv10_21 okF9) (dead_flat_cons (lev_soundB 9 _ _ _ lv10_22 okF9) (dead_flat_nil)))))))))))))))))))))))
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv11_0 : chkLev 10 C11_0 M11_0 V10 = true := by decide +kernel
+theorem lv11_0 : chkLevB 10 C11_0 M11_0 W10 = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lv11_1 : chkLev 10 C11_1 M11_1 V10 = true := by decide +kernel
+theorem lv11_1 : chkLevB 10 C11_1 M11_1 W10 = true := by decide +kernel
 
-theorem ok11 : ∀ key ∈ V11, deadK 11 key := by
-  unfold V11; exact dead_app (lev_sound 10 _ _ _ lv11_0 ok10) (lev_sound 10 _ _ _ lv11_1 ok10)
+theorem okF11 : ∀ key ∈ flatB W11, deadK 11 key := by
+  unfold W11; exact dead_flat_cons (lev_soundB 10 _ _ _ lv11_0 okF10) (dead_flat_cons (lev_soundB 10 _ _ _ lv11_1 okF10) (dead_flat_nil))
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lvR : chkLev 11 ROOTS [] V11 = true := by decide +kernel
+theorem lvR : chkLevB 11 ROOTS [] W11 = true := by decide +kernel
 
-theorem roots_dead : ∀ key ∈ ROOTS, deadK 12 key := lev_sound 11 ROOTS [] V11 lvR ok11
+theorem roots_dead : ∀ key ∈ ROOTS, deadK 12 key := lev_soundB 11 ROOTS [] W11 lvR okF11
 
 theorem refute_core (C : Circuit) (hF : ∀ g ∈ C.gates, okGate g) (hs : C.size ≤ 12)
     (hn : cntN C.gates ≤ 2) (hrep : ∀ x : Fin 6 → Bool, C.eval (List.ofFn x) = f x) : False := by
