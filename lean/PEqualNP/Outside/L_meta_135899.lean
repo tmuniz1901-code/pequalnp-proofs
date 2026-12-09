@@ -2085,10 +2085,32 @@ set_option maxHeartbeats 0 in
 theorem lvl7 : lv 7 F8 F7 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lvl6 : lv 6 F7 F6 = true := by decide +kernel
+theorem ng6 : F7.all (fun ws => !(ws == [GoalE])) = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-theorem lvl5 : lv 5 F6 F5 = true := by decide +kernel
+theorem lvl6pa : (expand 6 (F7.take 118)).all (fun x => memL x F6) = true := by decide +kernel
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem lvl6pb : (expand 6 (F7.drop 118)).all (fun x => memL x F6) = true := by decide +kernel
+theorem lvl6p : (expand 6 F7).all (fun x => memL x F6) = true :=
+  expand_split 6 118 F7 _ lvl6pa lvl6pb
+theorem lvl6 : lv 6 F7 F6 = true := by
+  simp only [lv, Bool.and_eq_true]
+  exact ⟨ng6, lvl6p⟩
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem ng5 : F6.all (fun ws => !(ws == [GoalE])) = true := by decide +kernel
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem lvl5pa : (expand 5 (F6.take 111)).all (fun x => memL x F5) = true := by decide +kernel
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+theorem lvl5pb : (expand 5 (F6.drop 111)).all (fun x => memL x F5) = true := by decide +kernel
+theorem lvl5p : (expand 5 F6).all (fun x => memL x F5) = true :=
+  expand_split 5 111 F6 _ lvl5pa lvl5pb
+theorem lvl5 : lv 5 F6 F5 = true := by
+  simp only [lv, Bool.and_eq_true]
+  exact ⟨ng5, lvl5p⟩
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 theorem lvl4 : lv 4 F5 F4 = true := by decide +kernel
