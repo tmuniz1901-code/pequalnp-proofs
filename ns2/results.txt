@@ -1,0 +1,102 @@
+NS2-SCAN results: least degree of a GF(2) Nullstellensatz certificate of non-3-colourability
+(multipliers of degree <= d; f_v = x_v^3+1, g_uv = x_u^2+x_u x_v+x_v^2; see ns2.py).
+Graph set: every connected triangle-free graph with max degree <= 4 on at most 14 vertices that is
+not 3-colourable, up to isomorphism (gen.c + run.sh; cross-checked by check.sh). None has <= 11
+vertices; 3 have 12, 9 have 13, 31 have 14. C13(1,5) is G13.5; the Chvatal graph is G12.2.
+
+G12.1   n=12 m=22 degrees=444444443333 4-vertex-critical least_degree=1 cert: 25 generators, 52 terms, sums to 1: True
+        edges: 0-9 0-10 0-11 1-8 1-10 1-11 2-3 2-5 2-7 3-4 3-6 4-7 4-9 4-11 5-6 5-9 5-10 6-8 6-11 7-8 7-10 8-9
+G12.2   n=12 m=24 degrees=444444444444 4-vertex-critical least_degree=1 [Chvatal] cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-8 0-9 0-10 0-11 1-5 1-7 1-10 1-11 2-5 2-6 2-10 2-11 3-4 3-7 3-9 3-11 4-6 4-8 4-10 5-8 5-9 6-7 6-9 7-8
+G12.3   n=12 m=23 degrees=444444444433 4-vertex-critical least_degree=1 cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-7 0-9 0-11 1-6 1-8 1-10 2-8 2-9 2-10 2-11 3-5 3-7 3-10 3-11 4-5 4-6 4-10 4-11 5-8 5-9 6-7 6-9 7-8
+G13.1   n=13 m=23 degrees=4444444443331 not-critical least_degree=1 cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-12 1-9 1-10 1-11 2-8 2-10 2-11 3-6 3-7 3-12 4-7 4-9 4-11 4-12 5-6 5-8 5-11 5-12 6-9 6-10 7-8 7-10 8-9
+G13.2   n=13 m=24 degrees=4444444444332 not-critical least_degree=1 cert: 25 generators, 54 terms, sums to 1: True
+        edges: 0-11 0-12 1-2 1-9 1-10 2-7 2-8 3-9 3-10 3-11 3-12 4-7 4-8 4-11 4-12 5-6 5-8 5-10 5-12 6-7 6-9 6-11 7-10 8-9
+G13.3   n=13 m=24 degrees=4444444444431 not-critical least_degree=1 cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-12 1-9 1-10 1-11 2-8 2-10 2-11 2-12 3-5 3-7 3-11 3-12 4-6 4-7 4-9 4-11 5-6 5-9 5-10 6-8 6-12 7-8 7-10 8-9
+G13.4   n=13 m=23 degrees=4444444443331 not-critical least_degree=1 cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-12 1-9 1-10 1-11 2-3 2-6 2-8 3-5 3-7 4-7 4-8 4-11 4-12 5-8 5-10 5-11 6-7 6-9 6-11 7-10 8-9 9-12 10-12
+G13.5   n=13 m=26 degrees=4444444444444 4-vertex-critical least_degree=>2 [C13(1,5)]
+        edges: 0-9 0-10 0-11 0-12 1-4 1-8 1-11 1-12 2-3 2-7 2-9 2-11 3-6 3-10 3-12 4-5 4-9 4-10 5-6 5-7 5-12 6-8 6-11 7-8 7-10 8-9
+G13.6   n=13 m=25 degrees=4444444444433 4-vertex-critical least_degree=>2
+        edges: 0-9 0-11 0-12 1-8 1-10 1-12 2-8 2-9 2-10 2-11 3-5 3-7 3-11 3-12 4-6 4-7 4-10 4-12 5-6 5-9 5-10 6-8 6-11 7-8 7-9
+G13.7   n=13 m=24 degrees=4444444444332 not-critical least_degree=1 cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-11 0-12 1-7 1-10 1-12 2-6 2-8 2-9 3-8 3-9 3-10 3-12 4-5 4-7 4-8 4-12 5-9 5-10 5-11 6-7 6-10 6-11 7-9 8-11
+G13.8   n=13 m=25 degrees=4444444444433 not-critical least_degree=1 cert: 25 generators, 54 terms, sums to 1: True
+        edges: 0-10 0-11 0-12 1-8 1-9 1-12 2-8 2-9 2-10 2-11 3-6 3-7 3-11 3-12 4-5 4-7 4-10 4-12 5-6 5-9 5-11 6-8 6-10 7-8 7-9
+G13.9   n=13 m=25 degrees=4444444444442 not-critical least_degree=1 cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-11 0-12 1-8 1-9 1-10 1-12 2-8 2-9 2-10 2-11 3-6 3-7 3-10 3-12 4-5 4-7 4-10 4-11 5-6 5-9 5-12 6-8 6-11 7-8 7-9
+G14.1   n=14 m=27 degrees=44444444444442 not-critical least_degree=1 cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-12 0-13 1-10 1-11 1-12 1-13 2-8 2-9 2-11 2-13 3-7 3-9 3-10 3-13 4-6 4-8 4-9 4-12 5-6 5-7 5-9 5-12 6-10 6-11 7-8 7-11 8-10
+G14.2   n=14 m=26 degrees=44444444443333 4-vertex-critical least_degree=1 cert: 29 generators, 60 terms, sums to 1: True
+        edges: 0-9 0-11 0-13 1-8 1-10 1-12 2-3 2-12 2-13 3-6 3-7 4-10 4-11 4-12 4-13 5-6 5-7 5-10 5-11 6-9 6-13 7-8 7-12 8-9 8-11 9-10
+G14.3   n=14 m=25 degrees=44444444444411 not-critical least_degree=1 cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-13 1-12 2-9 2-10 2-11 2-13 3-9 3-10 3-11 3-12 4-7 4-8 4-11 4-13 5-6 5-8 5-11 5-12 6-7 6-10 6-13 7-9 7-12 8-9 8-10
+G14.4   n=14 m=26 degrees=44444444444332 not-critical least_degree=1 cert: 25 generators, 54 terms, sums to 1: True
+        edges: 0-2 0-13 1-11 1-12 1-13 2-9 2-10 3-9 3-10 3-11 3-12 4-7 4-8 4-12 4-13 5-6 5-8 5-11 5-13 6-7 6-10 6-12 7-9 7-11 8-9 8-10
+G14.5   n=14 m=24 degrees=44444444443311 not-critical least_degree=1 cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-13 1-12 2-9 2-10 2-11 3-8 3-10 3-11 4-7 4-9 4-11 4-13 5-6 5-8 5-11 5-13 6-9 6-10 6-12 7-8 7-10 7-12 8-9 12-13
+G14.6   n=14 m=28 degrees=44444444444444 4-vertex-critical least_degree=>2
+        edges: 0-10 0-11 0-12 0-13 1-7 1-9 1-11 1-13 2-6 2-8 2-10 2-12 3-6 3-7 3-12 3-13 4-5 4-9 4-10 4-13 5-8 5-11 5-12 6-9 6-11 7-8 7-10 8-9
+G14.7   n=14 m=24 degrees=44444444433321 not-critical least_degree=1 cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-1 1-13 2-10 2-11 2-12 3-4 3-7 3-9 4-6 4-8 5-8 5-9 5-12 5-13 6-9 6-11 6-12 7-8 7-10 7-12 8-11 9-10 10-13 11-13
+G14.8   n=14 m=25 degrees=44444444443331 not-critical least_degree=1 cert: 25 generators, 52 terms, sums to 1: True
+        edges: 0-3 1-9 1-12 1-13 2-8 2-10 2-11 3-7 3-13 4-10 4-11 4-12 4-13 5-6 5-9 5-11 5-13 6-7 6-10 6-12 7-8 7-11 8-9 8-12 9-10
+G14.9   n=14 m=26 degrees=44444444444332 not-critical least_degree=1 cert: 28 generators, 62 terms, sums to 1: True
+        edges: 0-2 0-13 1-10 1-11 1-12 2-8 2-9 3-7 3-11 3-12 3-13 4-5 4-9 4-10 4-12 5-6 5-11 5-13 6-7 6-8 6-12 7-9 7-10 8-10 8-11 9-13
+G14.10  n=14 m=25 degrees=44444444443322 not-critical least_degree=1 cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-1 0-13 1-12 2-3 2-9 2-11 3-8 3-10 4-9 4-11 4-12 4-13 5-8 5-10 5-12 5-13 6-7 6-10 6-11 6-13 7-8 7-9 7-12 8-11 9-10
+G14.11  n=14 m=27 degrees=44444444444433 not-critical least_degree=1 cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-1 0-11 0-13 1-10 1-12 2-8 2-9 2-12 2-13 3-6 3-7 3-12 3-13 4-5 4-7 4-9 4-13 5-6 5-8 5-12 6-9 6-11 7-8 7-11 8-10 9-10 10-11
+G14.12  n=14 m=24 degrees=44444444433321 not-critical least_degree=1 cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-1 1-13 2-10 2-11 2-12 3-9 3-11 3-12 4-7 4-8 4-13 5-8 5-10 5-12 5-13 6-7 6-9 6-12 6-13 7-10 7-11 8-9 8-11 9-10
+G14.13  n=14 m=24 degrees=44444444443311 not-critical least_degree=1 cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-13 1-12 2-3 2-9 2-11 3-8 3-10 4-9 4-11 4-12 4-13 5-8 5-10 5-12 5-13 6-7 6-10 6-11 6-13 7-8 7-9 7-12 8-11 9-10
+G14.14  n=14 m=25 degrees=44444444443322 not-critical least_degree=1 cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-1 0-13 1-12 2-9 2-10 2-11 3-8 3-10 3-11 4-7 4-9 4-11 4-13 5-6 5-8 5-11 5-13 6-9 6-10 6-12 7-8 7-10 7-12 8-9 12-13
+G14.15  n=14 m=24 degrees=44444444443311 not-critical least_degree=1 cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-13 1-12 2-8 2-11 2-13 3-7 3-9 3-10 4-9 4-10 4-11 4-13 5-6 5-8 5-9 5-13 6-10 6-11 6-12 7-8 7-11 7-12 8-10 9-12
+G14.16  n=14 m=25 degrees=44444444444321 not-critical least_degree=1 cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-1 1-13 2-10 2-11 2-12 3-9 3-11 3-12 3-13 4-6 4-8 4-12 4-13 5-7 5-8 5-10 5-12 6-7 6-10 6-11 7-9 7-13 8-9 8-11 9-10
+G14.17  n=14 m=25 degrees=44444444444321 not-critical least_degree=1 cert: 27 generators, 56 terms, sums to 1: True
+        edges: 0-13 1-11 1-12 2-9 2-10 2-13 3-9 3-10 3-11 3-12 4-5 4-6 4-11 4-12 5-8 5-10 5-13 6-7 6-9 6-13 7-8 7-10 7-12 8-9 8-11
+G14.18  n=14 m=26 degrees=44444444444431 not-critical least_degree=>2
+        edges: 0-13 1-10 1-11 1-12 2-8 2-9 2-10 2-12 3-4 3-5 3-11 3-12 4-7 4-9 4-13 5-6 5-8 5-13 6-7 6-9 6-12 7-8 7-10 8-11 9-11 10-13
+G14.19  n=14 m=25 degrees=44444444443331 not-critical least_degree=1 cert: 25 generators, 54 terms, sums to 1: True
+        edges: 0-3 1-2 1-12 1-13 2-10 2-11 3-8 3-9 4-8 4-9 4-12 4-13 5-8 5-9 5-10 5-11 6-7 6-9 6-11 6-13 7-8 7-10 7-12 10-13 11-12
+G14.20  n=14 m=26 degrees=44444444444431 not-critical least_degree=1 cert: 27 generators, 56 terms, sums to 1: True
+        edges: 0-13 1-10 1-11 1-12 2-8 2-9 2-11 2-12 3-4 3-5 3-11 3-12 4-7 4-9 4-13 5-6 5-8 5-13 6-7 6-9 6-12 7-8 7-11 8-10 9-10 10-13
+G14.21  n=14 m=26 degrees=44444444444431 not-critical least_degree=1 cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-1 1-12 1-13 2-9 2-10 2-11 2-13 3-9 3-10 3-11 3-12 4-7 4-8 4-11 4-13 5-6 5-8 5-11 5-12 6-7 6-10 6-13 7-9 7-12 8-9 8-10
+G14.22  n=14 m=25 degrees=44444444444321 not-critical least_degree=1 cert: 25 generators, 52 terms, sums to 1: True
+        edges: 0-13 1-11 1-12 2-8 2-9 2-10 3-7 3-9 3-10 3-13 4-5 4-8 4-10 4-12 5-6 5-9 5-13 6-7 6-10 6-11 7-8 7-12 8-11 9-11 12-13
+G14.23  n=14 m=27 degrees=44444444444433 4-vertex-critical least_degree=1 cert: 29 generators, 62 terms, sums to 1: True
+        edges: 0-1 0-12 0-13 1-10 1-11 2-8 2-9 2-12 2-13 3-8 3-9 3-10 3-11 4-5 4-7 4-9 4-13 5-6 5-8 5-12 6-7 6-9 6-11 7-8 7-10 10-13 11-12
+G14.24  n=14 m=26 degrees=44444444444332 not-critical least_degree=1 cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-2 0-13 1-10 1-11 1-12 2-9 2-12 3-9 3-10 3-11 3-13 4-7 4-8 4-11 4-13 5-6 5-7 5-9 5-13 6-8 6-11 6-12 7-10 7-12 8-9 8-10
+G14.25  n=14 m=27 degrees=44444444444442 not-critical least_degree=>2
+        edges: 0-12 0-13 1-10 1-11 1-12 1-13 2-8 2-9 2-11 2-13 3-7 3-9 3-10 3-12 4-6 4-8 4-9 4-12 5-6 5-7 5-9 5-13 6-10 6-11 7-8 7-11 8-10
+G14.26  n=14 m=25 degrees=44444444443322 not-critical least_degree=1 cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-1 0-13 1-12 2-8 2-11 2-13 3-7 3-9 3-10 4-9 4-10 4-11 4-13 5-6 5-8 5-9 5-13 6-10 6-11 6-12 7-8 7-11 7-12 8-10 9-12
+G14.27  n=14 m=26 degrees=44444444444422 not-critical least_degree=1 cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-1 0-13 1-12 2-9 2-10 2-11 2-13 3-9 3-10 3-11 3-12 4-7 4-8 4-11 4-13 5-6 5-8 5-11 5-12 6-7 6-10 6-13 7-9 7-12 8-9 8-10
+G14.28  n=14 m=26 degrees=44444444444422 not-critical least_degree=1 cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-11 0-13 1-10 1-12 2-8 2-9 2-12 2-13 3-6 3-7 3-12 3-13 4-5 4-7 4-9 4-13 5-6 5-8 5-12 6-9 6-11 7-8 7-11 8-10 9-10 10-11
+G14.29  n=14 m=25 degrees=44444444444321 not-critical least_degree=1 cert: 23 generators, 50 terms, sums to 1: True
+        edges: 0-13 1-11 1-12 2-9 2-10 2-12 3-9 3-10 3-11 3-13 4-6 4-7 4-11 4-13 5-7 5-8 5-10 5-13 6-8 6-10 6-12 7-9 7-12 8-9 8-11
+G14.30  n=14 m=27 degrees=44444444444433 4-vertex-critical least_degree=1 cert: 27 generators, 58 terms, sums to 1: True
+        edges: 0-11 0-12 0-13 1-9 1-10 1-13 2-8 2-10 2-12 2-13 3-7 3-9 3-11 3-13 4-6 4-8 4-11 4-12 5-6 5-7 5-11 5-12 6-9 6-10 7-8 7-10 8-9
+G14.31  n=14 m=26 degrees=44444444444431 not-critical least_degree=1 cert: 25 generators, 52 terms, sums to 1: True
+        edges: 0-13 1-10 1-11 1-12 2-8 2-9 2-10 2-12 3-7 3-9 3-10 3-11 4-5 4-6 4-11 4-12 5-8 5-9 5-13 6-7 6-9 6-13 7-8 7-12 8-11 10-13
+
+tally: least degree 1: 38, least degree >2: 5
+
+Bonus, degree 3 (deg3.py) for the five graphs with no certificate at degree <= 2 (G13.5, G13.6, G14.6, G14.18, G14.25, in that file's order):
+  n=13 m=26 degree 3: 21840 unknowns, 14366 equations, rank 14090, certificate no
+  n=13 m=25 degree 3: 21280 unknowns, 14352 equations, rank 14027, certificate no
+  n=14 m=28 degree 3: 28560 unknowns, 19286 equations, rank 18864, certificate no
+  n=14 m=26 degree 3: 27200 unknowns, 19237 equations, rank 18620, certificate no
+  n=14 m=27 degree 3: 27880 unknowns, 19264 equations, rank 18747, certificate no
+So these five have least degree > 3.
