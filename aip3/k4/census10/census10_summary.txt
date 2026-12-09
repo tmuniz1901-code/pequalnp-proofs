@@ -1,0 +1,6 @@
+4-critical graphs on 10 vertices: 150
+edge counts: [(16, 6), (17, 23), (18, 118), (19, 2), (20, 1)]
+AIP3 (full all-triples): {'PASS': 137, 'fail(mod2)': 13}
+AIP4 (full unpruned), among AIP3 passers: {'fail(mod2)': 129, 'fail(mod3)': 7, 'PASS': 1}
+4-consistency refutes: 150 of 150
+AIP4 pass: 16 edges [[0, 3], [0, 5], [0, 8], [1, 4], [1, 6], [1, 7], [2, 5], [2, 6], [2, 9], [3, 7], [3, 8], [4, 6], [4, 7], [5, 9], [6, 8], [7, 9]] | isomorphic to G10: True
