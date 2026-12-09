@@ -1,0 +1,26 @@
+C15.1 | 15 28 | 3 | 3 | 3 | 2 | - | -
+C15.2 | 15 29 | 3 | 3 | 2 | 2 | - | -
+C15.3 | 15 27 | 4 | 3 | 3 | 2 | - | -
+C15.4 | 15 29 | 3 | 3 | 3 | 2 | - | -
+C15.5 | 15 29 | 3 | 3 | 3 | 2 | - | -
+C15.6 | 15 29 | 3 | 3 | 2 | 2 | - | -
+C15.7 | 15 29 | 3 | 3 | 2 | 2 | - | -
+C15.8 | 15 30 | 3 | 3 | 3 | 2 | - | -
+C15.9 | 15 30 | 3 | 3 | 3 | 2 | - | -
+C15.10 | 15 29 | 3 | 3 | 2 | 2 | - | -
+C15.11 | 15 30 | 3 | 3 | 3 | 2 | - | -
+C15.12 | 15 30 | 3 | 3 | 3 | 2 | - | -
+C15.13 | 15 29 | 3 | 3 | 2 | 2 | - | -
+C15.14 | 15 30 | 3 | 3 | 3 | 2 | - | -
+C15.15 | 15 29 | 3 | 3 | 2 | 2 | - | -
+C15.16 | 15 28 | 3 | 3 | 3 | 2 | - | -
+C15.17 | 15 30 | 3 | 3 | 3 | 2 | - | -
+C15.18 | 15 29 | 3 | 3 | 3 | 2 | - | -
+C15.19 | 15 29 | 3 | 3 | 3 | 2 | - | -
+C15.20 | 15 30 | 4 | 3 | 3 | 2 | - | -
+C15.21 | 15 28 | 4 | 3 | 3 | 2 | - | -
+C15.22 | 15 29 | 3 | 3 | 3 | 2 | - | -
+C15.23 | 15 29 | 3 | 3 | 2 | 2 | - | -
+C15.24 | 15 30 | 3 | 3 | 3 | 2 | - | -
+C15.25 | 15 29 | 3 | 3 | 3 | 2 | - | -
+CHANGED: [('C15.1', 'adaptive 3->3', 'edge-rooted 3->2', 'nonadaptive -->-'), ('C15.3', 'adaptive 4->3', 'edge-rooted 3->2', 'nonadaptive -->-'), ('C15.4', 'adaptive 3->3', 'edge-rooted 3->2', 'nonadaptive -->-'), ('C15.5', 'adaptive 3->3', 'edge-rooted 3->2', 'nonadaptive -->-'), ('C15.8', 'adaptive 3->3', 'edge-rooted 3->2', 'nonadaptive -->-'), ('C15.9', 'adaptive 3->3', 'edge-rooted 3->2', 'nonadaptive -->-'), ('C15.11', 'adaptive 3->3', 'edge-rooted 3->2', 'nonadaptive -->-'), ('C15.12', 'adaptive 3->3', 'edge-rooted 3->2', 'nonadaptive -->-'), ('C15.14', 'adaptive 3->3', 'edge-rooted 3->2', 'nonadaptive -->-'), ('C15.16', 'adaptive 3->3', 'edge-rooted 3->2', 'nonadaptive -->-'), ('C15.17', 'adaptive 3->3', 'edge-rooted 3->2', 'nonadaptive -->-'), ('C15.18', 'adaptive 3->3', 'edge-rooted 3->2', 'nonadaptive -->-'), ('C15.19', 'adaptive 3->3', 'edge-rooted 3->2', 'nonadaptive -->-'), ('C15.20', 'adaptive 4->3', 'edge-rooted 3->2', 'nonadaptive -->-'), ('C15.21', 'adaptive 4->3', 'edge-rooted 3->2', 'nonadaptive -->-'), ('C15.22', 'adaptive 3->3', 'edge-rooted 3->2', 'nonadaptive -->-'), ('C15.24', 'adaptive 3->3', 'edge-rooted 3->2', 'nonadaptive -->-'), ('C15.25', 'adaptive 3->3', 'edge-rooted 3->2', 'nonadaptive -->-')]
