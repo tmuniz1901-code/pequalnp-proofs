@@ -1,0 +1,233 @@
+NS2-SCAN (d0ec19479a7b): degree-2 GF(2) Nullstellensatz test (NS2-CHECK system: x_v^3+1 per vertex,
+x_u^2+x_u x_v+x_v^2 per edge, multipliers of degree <= 2) on every non-3-colourable triangle-free graph
+of max degree <= 4 that the degree-1 test does not refute.
+
+Graph sets (exhaustive, up to isomorphism, connected; a disconnected graph is refuted iff a component is):
+  n <= 14: every such graph (../ns2: run.sh, cross-checked by check.sh against plain one-vertex
+           extension of all 2,659,329 connected triangle-free max-deg-4 graphs on 13 vertices).
+  n = 15:  every such graph: the 4-vertex-critical candidates C15 (min degree >= 3) plus all
+           one-vertex extensions of the 31 graphs at n = 14 (run2.sh).
+  n = 16:  every such graph the same way (run3.sh): C16 from all 26,725,506 graphs of Q14 by the
+           two-level search, plus all one-vertex extensions of the 110 graphs at n = 15.
+  Graphs with no 4-critical part below n come only from the min-degree->=3 search, so 4-critical
+  graphs (min degree >= 3) are covered in full; the non-critical ones are covered by the extensions.
+
+per n: graphs | vertex-critical | edge-critical (4-critical) | degree-1 passes = tried at degree 2
+[of them 4-critical] | degree-2 refuted | degree-2 not refuted
+n=12: 3 | 3 | 1 | 0 [0] | 0 | 0
+n=13: 9 | 2 | 2 | 2 [2] | 0 | 2
+n=14: 31 | 4 | 2 | 3 [1] | 0 | 3
+n=15: 110 | 23 | 14 | 24 [13] | 0 | 24
+n=16: 387 | 38 | 15 | 72 [13] | 0 | 72
+total tried 101, refuted at degree 2: 0, not refuted: 101
+
+Smallest degree-2 pass (refuted at degree 2, not at degree 1): none up to 16 vertices.
+
+Every graph that degree 1 does not refute (edge lists), with its degree-2 result:
+G13.6 n=13 m=25 degrees=4444444444433 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (3990 unknowns, 3433 equations, rank 3184)
+    edges: 0-9 0-11 0-12 1-8 1-10 1-12 2-8 2-9 2-10 2-11 3-5 3-7 3-11 3-12 4-6 4-7 4-10 4-12 5-6 5-9 5-10 6-8 6-11 7-8 7-9
+G13.5 n=13 m=26 degrees=4444444444444 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (4095 unknowns, 3446 equations, rank 3223)
+    edges: 0-9 0-10 0-11 0-12 1-4 1-8 1-11 1-12 2-3 2-7 2-9 2-11 3-6 3-10 3-12 4-5 4-9 4-10 5-6 5-7 5-12 6-8 6-11 7-8 7-10 8-9
+G14.18 n=14 m=26 degrees=44444444444431 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (4800 unknowns, 4296 equations, rank 3917)
+    edges: 0-13 1-10 1-11 1-12 2-8 2-9 2-10 2-12 3-4 3-5 3-11 3-12 4-7 4-9 4-13 5-6 5-8 5-13 6-7 6-9 6-12 7-8 7-10 8-11 9-11 10-13
+G14.25 n=14 m=27 degrees=44444444444442 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (4920 unknowns, 4321 equations, rank 3977)
+    edges: 0-12 0-13 1-10 1-11 1-12 1-13 2-8 2-9 2-11 2-13 3-7 3-9 3-10 3-12 4-6 4-8 4-9 4-12 5-6 5-7 5-9 5-13 6-10 6-11 7-8 7-11 8-10
+G14.6 n=14 m=28 degrees=44444444444444 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (5040 unknowns, 4341 equations, rank 4039)
+    edges: 0-10 0-11 0-12 0-13 1-7 1-9 1-11 1-13 2-6 2-8 2-10 2-12 3-6 3-7 3-12 3-13 4-5 4-9 4-10 4-13 5-8 5-11 5-12 6-9 6-11 7-8 7-10 8-9
+G15.23 n=15 m=27 degrees=444444444444411 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (5712 unknowns, 5291 equations, rank 4749)
+    edges: 0-14 1-13 2-11 2-12 2-13 2-14 3-9 3-10 3-12 3-14 4-8 4-10 4-11 4-13 5-7 5-8 5-10 5-14 6-7 6-9 6-10 6-13 7-11 7-12 8-9 8-12 9-11
+G15.64 n=15 m=27 degrees=444444444444321 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (5712 unknowns, 5306 equations, rank 4749)
+    edges: 0-1 1-14 2-11 2-12 2-13 3-9 3-10 3-11 3-13 4-5 4-6 4-12 4-13 5-8 5-10 5-14 6-7 6-9 6-14 7-8 7-10 7-13 8-9 8-11 9-12 10-12 11-14
+G15.9 n=15 m=27 degrees=444444444333333 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (5712 unknowns, 5325 equations, rank 4818)
+    edges: 0-1 0-13 0-14 1-11 1-12 2-3 2-8 2-14 3-7 3-13 4-5 4-10 4-12 5-9 5-11 6-11 6-12 6-13 6-14 7-9 7-10 7-14 8-9 8-10 8-13 9-12 10-11
+G15.2 n=15 m=28 degrees=444444444444422 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (5848 unknowns, 5338 equations, rank 4842)
+    edges: 0-1 0-14 1-13 2-11 2-12 2-13 2-14 3-9 3-10 3-12 3-14 4-8 4-10 4-11 4-13 5-7 5-8 5-10 5-14 6-7 6-9 6-10 6-13 7-11 7-12 8-9 8-12 9-11
+G15.28 n=15 m=28 degrees=444444444444431 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (5848 unknowns, 5331 equations, rank 4822)
+    edges: 0-1 1-13 1-14 2-11 2-12 2-13 2-14 3-9 3-10 3-12 3-14 4-8 4-10 4-11 4-13 5-7 5-9 5-10 5-13 6-7 6-8 6-10 6-14 7-11 7-12 8-9 8-12 9-11
+G15.5 n=15 m=28 degrees=444444444443333 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (5848 unknowns, 5347 equations, rank 4887)
+    edges: 0-11 0-13 0-14 1-10 1-12 1-14 2-3 2-7 2-9 3-6 3-8 4-6 4-7 4-13 4-14 5-8 5-9 5-12 5-14 6-9 6-11 7-8 7-11 8-10 9-10 10-13 11-12 12-13
+G15.83 n=15 m=28 degrees=444444444443333 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (5848 unknowns, 5347 equations, rank 4889)
+    edges: 0-11 0-12 0-14 1-9 1-10 1-13 2-3 2-7 2-14 3-8 3-13 4-7 4-8 4-13 4-14 5-6 5-10 5-12 5-14 6-9 6-11 6-13 7-11 7-12 8-9 8-10 9-12 10-11
+G15.101 n=15 m=29 degrees=444444444444433 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (5984 unknowns, 5367 equations, rank 4942)
+    edges: 0-10 0-12 0-14 1-9 1-11 1-13 2-3 2-10 2-11 2-14 3-9 3-12 3-13 4-7 4-8 4-13 4-14 5-6 5-8 5-12 5-13 6-7 6-11 6-14 7-10 7-12 8-9 8-11 9-10
+G15.11 n=15 m=29 degrees=444444444444433 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (5984 unknowns, 5366 equations, rank 4924)
+    edges: 0-1 0-13 0-14 1-11 1-12 2-9 2-10 2-12 2-14 3-8 3-10 3-11 3-13 4-7 4-9 4-10 4-13 5-6 5-8 5-10 5-14 6-7 6-9 6-11 7-8 7-12 8-9 11-14 12-13
+G15.19 n=15 m=29 degrees=444444444444433 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (5984 unknowns, 5367 equations, rank 4931)
+    edges: 0-1 0-12 0-14 1-11 1-13 2-10 2-12 2-13 2-14 3-7 3-9 3-10 3-13 4-6 4-8 4-10 4-14 5-6 5-7 5-10 5-11 6-9 6-13 7-8 7-14 8-9 8-12 9-11 11-12
+G15.22 n=15 m=29 degrees=444444444444433 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (5984 unknowns, 5366 equations, rank 4924)
+    edges: 0-1 0-12 0-14 1-11 1-13 2-10 2-12 2-13 2-14 3-7 3-8 3-10 3-14 4-6 4-9 4-10 4-12 5-6 5-8 5-10 5-11 6-7 6-14 7-9 7-13 8-9 8-13 9-11 11-12
+G15.36 n=15 m=29 degrees=444444444444433 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (5984 unknowns, 5369 equations, rank 4946)
+    edges: 0-1 0-13 0-14 1-11 1-12 2-11 2-12 2-13 2-14 3-6 3-9 3-10 3-14 4-5 4-9 4-10 4-13 5-6 5-8 5-14 6-7 6-13 7-8 7-10 7-12 8-9 8-11 9-12 10-11
+G15.62 n=15 m=29 degrees=444444444444433 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (5984 unknowns, 5365 equations, rank 4925)
+    edges: 0-11 0-13 0-14 1-10 1-12 1-14 2-7 2-8 2-9 2-14 3-6 3-8 3-9 3-14 4-5 4-6 4-9 4-11 5-7 5-8 5-10 6-7 6-13 7-12 8-13 9-12 10-11 10-13 11-12
+G15.76 n=15 m=29 degrees=444444444444433 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (5984 unknowns, 5368 equations, rank 4948)
+    edges: 0-10 0-12 0-14 1-9 1-11 1-13 2-6 2-8 2-12 2-13 3-6 3-7 3-11 3-14 4-5 4-7 4-12 4-13 5-8 5-11 5-14 6-9 6-10 7-8 7-10 8-9 9-14 10-13 11-12
+G15.87 n=15 m=29 degrees=444444444444433 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (5984 unknowns, 5369 equations, rank 4954)
+    edges: 0-10 0-12 0-14 1-9 1-11 1-13 2-3 2-10 2-11 2-13 3-9 3-12 3-14 4-7 4-8 4-13 4-14 5-6 5-8 5-12 5-13 6-7 6-11 6-14 7-10 7-12 8-9 8-11 9-10
+G15.90 n=15 m=29 degrees=444444444444433 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (5984 unknowns, 5369 equations, rank 4946)
+    edges: 0-1 0-13 0-14 1-11 1-12 2-11 2-12 2-13 2-14 3-6 3-9 3-10 3-14 4-5 4-8 4-10 4-14 5-7 5-9 5-13 6-7 6-8 6-13 7-10 7-12 8-9 8-11 9-12 10-11
+G15.30 n=15 m=30 degrees=444444444444444 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (6120 unknowns, 5386 equations, rank 4979)
+    edges: 0-11 0-12 0-13 0-14 1-8 1-10 1-11 1-14 2-7 2-10 2-13 2-14 3-6 3-9 3-12 3-13 4-7 4-8 4-12 4-14 5-6 5-8 5-9 5-12 6-10 6-11 7-9 7-11 8-13 9-10
+G15.33 n=15 m=30 degrees=444444444444444 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (6120 unknowns, 5386 equations, rank 4985)
+    edges: 0-11 0-12 0-13 0-14 1-8 1-9 1-13 1-14 2-7 2-10 2-11 2-14 3-6 3-10 3-12 3-14 4-5 4-8 4-12 4-13 5-7 5-9 5-11 6-7 6-9 6-13 7-12 8-10 8-11 9-10
+G15.40 n=15 m=30 degrees=444444444444444 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (6120 unknowns, 5388 equations, rank 4997)
+    edges: 0-11 0-12 0-13 0-14 1-7 1-8 1-13 1-14 2-3 2-10 2-12 2-14 3-9 3-11 3-13 4-6 4-9 4-10 4-11 5-6 5-8 5-9 5-13 6-7 6-14 7-10 7-12 8-10 8-11 9-12
+G15.52 n=15 m=30 degrees=444444444444444 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (6120 unknowns, 5387 equations, rank 4988)
+    edges: 0-11 0-12 0-13 0-14 1-8 1-9 1-13 1-14 2-3 2-7 2-12 2-14 3-6 3-11 3-13 4-5 4-7 4-8 4-14 5-6 5-9 5-13 6-10 6-12 7-10 7-11 8-10 8-12 9-10 9-11
+G15.61 n=15 m=30 degrees=444444444444444 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (6120 unknowns, 5389 equations, rank 5004)
+    edges: 0-11 0-12 0-13 0-14 1-2 1-10 1-12 1-14 2-9 2-11 2-13 3-6 3-7 3-10 3-14 4-5 4-8 4-10 4-13 5-7 5-9 5-14 6-8 6-9 6-13 7-8 7-12 8-11 9-12 10-11
+G15.71 n=15 m=30 degrees=444444444444444 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (6120 unknowns, 5384 equations, rank 4964)
+    edges: 0-11 0-12 0-13 0-14 1-7 1-12 1-13 1-14 2-8 2-9 2-12 2-13 3-6 3-10 3-11 3-14 4-5 4-10 4-11 4-14 5-6 5-9 5-13 6-8 6-12 7-8 7-9 7-11 8-10 9-10
+G15.82 n=15 m=30 degrees=444444444444444 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (6120 unknowns, 5391 equations, rank 5018)
+    edges: 0-11 0-12 0-13 0-14 1-8 1-9 1-13 1-14 2-3 2-7 2-12 2-14 3-6 3-11 3-13 4-5 4-7 4-8 4-11 5-6 5-9 5-12 6-10 6-14 7-10 7-13 8-10 8-12 9-10 9-11
+G15.99 n=15 m=30 degrees=444444444444444 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (6120 unknowns, 5391 equations, rank 5014)
+    edges: 0-11 0-12 0-13 0-14 1-2 1-10 1-12 1-14 2-9 2-11 2-13 3-6 3-8 3-10 3-13 4-5 4-7 4-10 4-13 5-8 5-9 5-14 6-7 6-9 6-14 7-8 7-12 8-11 9-12 10-11
+G16.165 n=16 m=28 degrees=4444444444444211 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (6732 unknowns, 6444 equations, rank 5686)
+    edges: 0-15 1-2 2-14 3-12 3-13 3-14 3-15 4-10 4-11 4-13 4-15 5-8 5-9 5-11 5-15 6-9 6-11 6-12 6-14 7-8 7-10 7-11 7-14 8-12 8-13 9-10 9-13 10-12
+G16.19 n=16 m=28 degrees=4444444444333331 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (6732 unknowns, 6466 equations, rank 5760)
+    edges: 0-15 1-11 1-14 1-15 2-5 2-12 2-13 3-4 3-10 3-13 4-9 4-12 5-8 5-14 6-8 6-12 6-13 6-14 7-9 7-10 7-14 7-15 8-11 8-15 9-11 9-13 10-11 10-12
+G16.201 n=16 m=28 degrees=4444444444443311 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (6732 unknowns, 6449 equations, rank 5686)
+    edges: 0-3 1-3 2-13 2-14 2-15 3-12 4-10 4-11 4-14 4-15 5-8 5-9 5-13 5-15 6-7 6-9 6-11 6-15 7-8 7-10 7-13 8-11 8-14 9-10 9-14 10-12 11-12 12-13
+G16.22 n=16 m=28 degrees=4444444444333331 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (6732 unknowns, 6466 equations, rank 5760)
+    edges: 0-15 1-13 1-14 1-15 2-3 2-8 2-14 3-7 3-13 4-5 4-10 4-12 5-9 5-11 6-11 6-12 6-13 6-14 7-9 7-10 7-14 8-9 8-10 8-13 9-12 10-11 11-15 12-15
+G16.52 n=16 m=28 degrees=4444444444443221 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (6732 unknowns, 6459 equations, rank 5686)
+    edges: 0-2 1-2 1-15 3-12 3-13 3-14 4-10 4-11 4-12 4-14 5-6 5-7 5-13 5-14 6-9 6-11 6-15 7-8 7-10 7-15 8-9 8-11 8-14 9-10 9-12 10-13 11-13 12-15
+G16.158 n=16 m=29 degrees=4444444444443331 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (6885 unknowns, 6496 equations, rank 5843)
+    edges: 0-15 1-12 1-13 1-14 2-3 2-9 2-11 3-8 3-10 4-10 4-11 4-14 4-15 5-8 5-9 5-13 5-14 6-7 6-12 6-14 6-15 7-10 7-11 7-13 8-11 8-12 9-10 9-12 13-15
+G16.169 n=16 m=29 degrees=4444444444444321 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (6885 unknowns, 6493 equations, rank 5773)
+    edges: 0-1 1-2 2-14 2-15 3-12 3-13 3-14 3-15 4-10 4-11 4-13 4-15 5-9 5-11 5-12 5-14 6-8 6-10 6-11 6-14 7-8 7-9 7-11 7-15 8-12 8-13 9-10 9-13 10-12
+G16.181 n=16 m=29 degrees=4444444444444222 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (6885 unknowns, 6500 equations, rank 5793)
+    edges: 0-2 0-15 1-2 1-14 3-12 3-13 3-14 3-15 4-10 4-11 4-13 4-15 5-9 5-11 5-12 5-14 6-8 6-9 6-11 6-15 7-8 7-10 7-11 7-14 8-12 8-13 9-10 9-13 10-12
+G16.236 n=16 m=29 degrees=4444444444433332 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (6885 unknowns, 6508 equations, rank 5862)
+    edges: 0-14 0-15 1-12 1-13 1-14 2-11 2-13 2-15 3-4 3-8 3-10 4-7 4-9 5-9 5-10 5-13 5-15 6-7 6-8 6-12 6-13 7-10 7-14 8-9 8-14 9-11 10-11 11-12 12-15
+G16.247 n=16 m=29 degrees=4444444444443331 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (6885 unknowns, 6495 equations, rank 5845)
+    edges: 0-15 1-10 1-14 1-15 2-8 2-9 2-14 3-11 3-12 3-13 4-6 4-12 4-13 4-15 5-7 5-9 5-13 5-14 6-10 6-11 6-14 7-8 7-11 7-12 8-10 8-13 9-10 9-12 11-15
+G16.280 n=16 m=29 degrees=4444444444443331 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (6885 unknowns, 6495 equations, rank 5843)
+    edges: 0-15 1-12 1-13 1-15 2-9 2-11 2-14 3-8 3-10 3-14 4-6 4-11 4-13 4-15 5-7 5-10 5-12 5-15 6-9 6-12 6-14 7-8 7-13 7-14 8-9 8-11 9-10 10-13 11-12
+G16.307 n=16 m=29 degrees=4444444444444321 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (6885 unknowns, 6491 equations, rank 5794)
+    edges: 0-2 1-2 1-15 2-14 3-12 3-13 3-14 3-15 4-10 4-11 4-13 4-15 5-8 5-9 5-11 5-15 6-9 6-11 6-12 6-14 7-8 7-10 7-11 7-14 8-12 8-13 9-10 9-13 10-12
+G16.311 n=16 m=29 degrees=4444444444443331 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (6885 unknowns, 6496 equations, rank 5845)
+    edges: 0-15 1-12 1-13 1-14 2-3 2-9 2-14 3-10 3-11 4-9 4-10 4-11 4-14 5-8 5-11 5-13 5-15 6-7 6-11 6-12 6-15 7-8 7-13 7-14 8-10 8-12 9-12 9-13 10-15
+G16.37 n=16 m=29 degrees=4444444444333333 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (6885 unknowns, 6512 equations, rank 5858)
+    edges: 0-13 0-14 0-15 1-11 1-12 1-14 2-9 2-14 2-15 3-10 3-13 3-15 4-5 4-8 4-12 5-7 5-11 6-7 6-8 6-10 6-15 7-12 7-13 8-11 8-13 9-10 9-11 9-12 10-14
+G16.50 n=16 m=29 degrees=4444444444433332 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (6885 unknowns, 6508 equations, rank 5863)
+    edges: 0-14 0-15 1-11 1-13 1-15 2-10 2-12 2-14 3-4 3-8 3-13 4-9 4-12 5-8 5-9 5-12 5-13 6-7 6-11 6-12 6-14 7-10 7-13 7-15 8-11 8-15 9-10 9-14 10-11
+G16.55 n=16 m=29 degrees=4444444444444411 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (6885 unknowns, 6474 equations, rank 5773)
+    edges: 0-15 1-15 2-11 2-13 2-14 2-15 3-10 3-12 3-14 3-15 4-10 4-11 4-12 4-13 5-7 5-9 5-13 5-14 6-8 6-9 6-12 6-14 7-8 7-11 7-12 8-10 8-13 9-10 9-11
+G16.98 n=16 m=29 degrees=4444444444433332 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (6885 unknowns, 6507 equations, rank 5854)
+    edges: 0-14 0-15 1-12 1-13 1-14 2-10 2-11 2-15 3-4 3-9 3-13 4-8 4-12 5-8 5-9 5-11 5-15 6-7 6-10 6-14 6-15 7-11 7-12 7-13 8-10 8-13 9-10 9-12 11-14
+G16.130 n=16 m=30 degrees=4444444444444431 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6521 equations, rank 5890)
+    edges: 0-15 1-13 1-14 1-15 2-8 2-12 2-14 2-15 3-8 3-10 3-11 3-15 4-6 4-10 4-11 4-13 5-7 5-9 5-11 5-14 6-7 6-12 6-14 7-10 7-13 8-9 8-13 9-10 9-12 11-12
+G16.147 n=16 m=30 degrees=4444444444444431 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6524 equations, rank 5915)
+    edges: 0-15 1-13 1-14 1-15 2-3 2-4 2-13 2-14 3-10 3-12 3-15 4-9 4-11 4-15 5-8 5-11 5-12 5-14 6-7 6-11 6-12 6-13 7-8 7-10 7-14 8-9 8-13 9-10 9-12 10-11
+G16.163 n=16 m=30 degrees=4444444444444332 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6536 equations, rank 5938)
+    edges: 0-14 0-15 1-10 1-13 1-15 2-11 2-12 2-13 3-7 3-9 3-14 3-15 4-8 4-9 4-12 4-14 5-6 5-8 5-11 5-14 6-9 6-12 6-13 7-8 7-10 7-13 8-15 9-11 10-11 10-12
+G16.164 n=16 m=30 degrees=4444444444444332 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6538 equations, rank 5947)
+    edges: 0-14 0-15 1-2 1-11 1-13 2-10 2-12 3-10 3-11 3-12 3-13 4-7 4-9 4-13 4-14 5-6 5-8 5-13 5-14 6-9 6-12 6-15 7-8 7-12 7-15 8-9 8-11 9-10 10-15 11-14
+G16.170 n=16 m=30 degrees=4444444444443333 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6543 equations, rank 5946)
+    edges: 0-13 0-14 0-15 1-3 1-10 1-11 2-3 2-9 2-12 3-8 4-11 4-12 4-14 4-15 5-7 5-10 5-13 5-15 6-7 6-8 6-12 6-15 7-11 7-14 8-9 8-13 9-10 9-11 10-14 12-13
+G16.185 n=16 m=30 degrees=4444444444443333 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6541 equations, rank 5943)
+    edges: 0-8 0-13 0-14 1-7 1-14 1-15 2-10 2-12 2-13 3-9 3-11 3-15 4-11 4-12 4-14 4-15 5-6 5-11 5-12 5-13 6-9 6-10 6-15 7-8 7-9 7-13 8-10 8-12 9-14 10-11
+G16.188 n=16 m=30 degrees=4444444444444431 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6522 equations, rank 5898)
+    edges: 0-15 1-13 1-14 1-15 2-11 2-12 2-14 2-15 3-4 3-10 3-13 3-14 4-8 4-9 4-15 5-7 5-9 5-12 5-13 6-7 6-8 6-10 6-13 7-11 7-14 8-11 8-12 9-10 9-11 10-12
+G16.190 n=16 m=30 degrees=4444444444443333 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6541 equations, rank 5940)
+    edges: 0-13 0-14 0-15 1-9 1-13 1-14 2-10 2-12 2-15 3-8 3-11 3-15 4-7 4-11 4-12 4-14 5-6 5-11 5-12 5-13 6-7 6-10 6-14 7-9 7-13 8-9 8-10 8-12 9-15 10-11
+G16.195 n=16 m=30 degrees=4444444444444431 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6523 equations, rank 5910)
+    edges: 0-15 1-12 1-13 1-14 2-10 2-11 2-14 2-15 3-8 3-9 3-13 3-14 4-6 4-10 4-12 4-14 5-7 5-8 5-10 5-15 6-9 6-11 6-15 7-9 7-11 7-13 8-11 8-12 9-12 10-13
+G16.199 n=16 m=30 degrees=4444444444443333 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6543 equations, rank 5944)
+    edges: 0-13 0-14 0-15 1-3 1-10 1-15 2-3 2-11 2-12 3-9 4-8 4-9 4-14 4-15 5-6 5-12 5-13 5-14 6-7 6-9 6-15 7-8 7-11 7-14 8-12 8-13 9-10 10-11 10-12 11-13
+G16.210 n=16 m=30 degrees=4444444444444431 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6521 equations, rank 5890)
+    edges: 0-15 1-13 1-14 1-15 2-7 2-12 2-14 2-15 3-6 3-11 3-13 3-15 4-5 4-9 4-12 4-14 5-10 5-11 5-13 6-8 6-10 6-14 7-8 7-9 7-13 8-11 8-12 9-10 9-11 10-12
+G16.220 n=16 m=30 degrees=4444444444443333 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6544 equations, rank 5940)
+    edges: 0-3 0-13 0-15 1-2 1-12 1-14 2-3 2-11 3-10 4-8 4-9 4-14 4-15 5-8 5-9 5-10 5-11 6-7 6-9 6-13 6-14 7-8 7-12 7-15 8-13 9-12 10-12 10-14 11-13 11-15
+G16.251 n=16 m=30 degrees=4444444444443333 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6542 equations, rank 5942)
+    edges: 0-13 0-14 0-15 1-12 1-14 1-15 2-3 2-9 2-11 3-8 3-10 4-7 4-8 4-9 4-15 5-6 5-10 5-11 5-14 6-7 6-13 6-15 7-12 7-14 8-11 8-13 9-10 9-13 10-12 11-12
+G16.256 n=16 m=30 degrees=4444444444444431 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6524 equations, rank 5917)
+    edges: 0-15 1-12 1-13 1-14 2-10 2-11 2-14 2-15 3-6 3-9 3-13 3-15 4-7 4-8 4-12 4-15 5-8 5-9 5-11 5-13 6-10 6-11 6-12 7-9 7-11 7-14 8-10 8-14 9-12 10-13
+G16.277 n=16 m=30 degrees=4444444444444431 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6521 equations, rank 5891)
+    edges: 0-15 1-12 1-13 1-14 2-11 2-13 2-14 2-15 3-9 3-10 3-14 3-15 4-7 4-10 4-11 4-14 5-6 5-9 5-10 5-12 6-8 6-11 6-13 7-8 7-9 7-13 8-10 8-12 9-11 12-15
+G16.287 n=16 m=30 degrees=4444444444443333 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6544 equations, rank 5979)
+    edges: 0-11 0-14 0-15 1-10 1-13 1-15 2-9 2-12 2-14 3-8 3-12 3-13 4-7 4-10 4-11 4-12 5-6 5-9 5-11 5-13 6-8 6-10 6-14 7-8 7-9 7-15 8-11 9-10 12-15 13-14
+G16.299 n=16 m=30 degrees=4444444444444431 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6525 equations, rank 5924)
+    edges: 0-15 1-12 1-13 1-14 2-4 2-11 2-14 2-15 3-8 3-9 3-13 3-14 4-10 4-12 4-13 5-9 5-10 5-11 5-15 6-7 6-8 6-10 6-15 7-9 7-11 7-13 8-11 8-12 9-12 10-14
+G16.308 n=16 m=30 degrees=4444444444444431 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6521 equations, rank 5890)
+    edges: 0-15 1-13 1-14 1-15 2-7 2-12 2-14 2-15 3-6 3-11 3-13 3-15 4-8 4-10 4-12 4-14 5-9 5-10 5-11 5-13 6-9 6-10 6-14 7-8 7-10 7-13 8-9 8-11 9-12 11-12
+G16.31 n=16 m=30 degrees=4444444444443333 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6541 equations, rank 5942)
+    edges: 0-12 0-13 0-15 1-10 1-13 1-15 2-9 2-12 2-14 3-8 3-11 3-14 4-7 4-11 4-13 4-14 5-6 5-11 5-12 5-15 6-9 6-10 6-14 7-8 7-10 7-15 8-9 8-13 9-11 10-12
+G16.313 n=16 m=30 degrees=4444444444443333 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6542 equations, rank 5922)
+    edges: 0-3 0-14 0-15 1-2 1-14 1-15 2-3 2-13 3-12 4-10 4-11 4-12 4-13 5-9 5-11 5-12 5-13 6-7 6-8 6-12 6-13 7-10 7-11 7-15 8-9 8-11 8-14 9-10 9-15 10-14
+G16.356 n=16 m=30 degrees=4444444444444431 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6524 equations, rank 5915)
+    edges: 0-15 1-13 1-14 1-15 2-3 2-4 2-13 2-14 3-11 3-12 3-15 4-9 4-10 4-15 5-8 5-11 5-12 5-14 6-7 6-10 6-12 6-14 7-9 7-11 7-13 8-9 8-10 8-13 9-12 10-11
+G16.362 n=16 m=30 degrees=4444444444444332 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6537 equations, rank 5944)
+    edges: 0-14 0-15 1-11 1-13 1-15 2-9 2-10 2-12 3-6 3-10 3-13 3-15 4-8 4-10 4-12 4-14 5-7 5-12 5-13 5-14 6-9 6-11 6-12 7-8 7-11 7-15 8-9 8-13 9-14 10-11
+G16.374 n=16 m=30 degrees=4444444444444332 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6537 equations, rank 5936)
+    edges: 0-14 0-15 1-2 1-12 1-13 2-10 2-11 3-9 3-11 3-13 3-15 4-8 4-10 4-12 4-14 5-6 5-7 5-14 5-15 6-9 6-10 6-12 7-8 7-11 7-13 8-9 8-15 9-14 10-13 11-12
+G16.40 n=16 m=30 degrees=4444444444444431 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6522 equations, rank 5898)
+    edges: 0-15 1-13 1-14 1-15 2-8 2-12 2-14 2-15 3-8 3-10 3-11 3-15 4-7 4-9 4-11 4-14 5-6 5-9 5-11 5-13 6-7 6-12 6-14 7-10 7-13 8-9 8-13 9-10 10-12 11-12
+G16.54 n=16 m=30 degrees=4444444444444431 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6521 equations, rank 5890)
+    edges: 0-15 1-13 1-14 1-15 2-11 2-12 2-14 2-15 3-4 3-10 3-13 3-14 4-8 4-9 4-15 5-8 5-9 5-10 5-13 6-7 6-10 6-12 6-14 7-9 7-11 7-13 8-11 8-12 9-12 10-11
+G16.56 n=16 m=30 degrees=4444444444443333 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6543 equations, rank 5932)
+    edges: 0-3 0-13 0-15 1-3 1-12 1-14 2-3 2-10 2-11 4-8 4-9 4-14 4-15 5-8 5-9 5-10 5-11 6-7 6-9 6-13 6-14 7-8 7-12 7-15 8-13 9-12 10-13 10-15 11-12 11-14
+G16.65 n=16 m=30 degrees=4444444444443333 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6542 equations, rank 5950)
+    edges: 0-12 0-13 0-15 1-9 1-13 1-14 2-8 2-12 2-14 3-10 3-11 3-15 4-7 4-11 4-12 4-15 5-6 5-11 5-13 5-14 6-9 6-10 6-15 7-8 7-10 7-14 8-9 8-13 9-11 10-12
+G16.68 n=16 m=30 degrees=4444444444443333 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6544 equations, rank 5979)
+    edges: 0-13 0-14 0-15 1-10 1-11 1-12 2-7 2-8 2-9 3-4 3-5 3-6 4-9 4-12 4-15 5-8 5-10 5-13 6-7 6-11 6-14 7-12 7-15 8-11 8-14 9-10 9-13 10-14 11-15 12-13
+G16.88 n=16 m=30 degrees=4444444444443333 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6541 equations, rank 5943)
+    edges: 0-12 0-14 0-15 1-9 1-14 1-15 2-8 2-13 2-15 3-10 3-11 3-13 4-7 4-11 4-12 4-13 5-6 5-11 5-12 5-14 6-7 6-9 6-15 7-10 7-14 8-9 8-10 8-11 9-13 10-12
+G16.89 n=16 m=30 degrees=4444444444444332 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7038 unknowns, 6537 equations, rank 5945)
+    edges: 0-14 0-15 1-10 1-13 1-15 2-9 2-11 2-12 3-6 3-11 3-12 3-15 4-8 4-12 4-13 4-14 5-7 5-11 5-13 5-14 6-9 6-10 6-13 7-8 7-10 7-12 8-9 8-11 9-15 10-14
+G16.115 n=16 m=31 degrees=4444444444444433 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7191 unknowns, 6571 equations, rank 6026)
+    edges: 0-1 0-13 0-15 1-12 1-14 2-10 2-11 2-14 2-15 3-9 3-11 3-13 3-14 4-8 4-10 4-12 4-15 5-7 5-8 5-13 5-14 6-7 6-9 6-12 6-15 7-10 7-11 8-9 8-11 9-10 12-13
+G16.116 n=16 m=31 degrees=4444444444444442 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7191 unknowns, 6565 equations, rank 6018)
+    edges: 0-14 0-15 1-6 1-11 1-13 1-15 2-5 2-10 2-12 2-14 3-4 3-11 3-13 3-14 4-10 4-12 4-15 5-8 5-9 5-15 6-7 6-9 6-14 7-8 7-11 7-12 8-10 8-13 9-12 9-13 10-11
+G16.127 n=16 m=31 degrees=4444444444444433 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7191 unknowns, 6570 equations, rank 6026)
+    edges: 0-12 0-13 0-15 1-11 1-14 1-15 2-9 2-10 2-14 2-15 3-7 3-8 3-11 3-15 4-8 4-9 4-10 4-13 5-6 5-8 5-10 5-12 6-7 6-9 6-13 7-10 7-14 8-14 9-12 11-12 11-13
+G16.134 n=16 m=31 degrees=4444444444444433 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7191 unknowns, 6570 equations, rank 6027)
+    edges: 0-12 0-13 0-15 1-11 1-14 1-15 2-8 2-9 2-11 2-15 3-7 3-10 3-13 3-14 4-7 4-9 4-10 4-15 5-6 5-9 5-10 5-12 6-7 6-8 6-13 7-12 8-10 8-14 9-14 11-12 11-13
+G16.148 n=16 m=31 degrees=4444444444444433 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7191 unknowns, 6570 equations, rank 6023)
+    edges: 0-13 0-14 0-15 1-11 1-12 1-15 2-6 2-10 2-14 2-15 3-9 3-10 3-12 3-13 4-8 4-9 4-11 4-13 5-7 5-8 5-13 5-14 6-7 6-11 6-12 7-9 7-15 8-10 8-12 9-14 10-11
+G16.183 n=16 m=31 degrees=4444444444444433 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7191 unknowns, 6571 equations, rank 6046)
+    edges: 0-13 0-14 0-15 1-10 1-11 1-12 2-7 2-9 2-12 2-15 3-6 3-9 3-10 3-14 4-5 4-9 4-11 4-13 5-8 5-12 5-14 6-8 6-11 6-15 7-8 7-10 7-13 8-9 10-15 11-14 12-13
+G16.192 n=16 m=31 degrees=4444444444444433 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (7191 unknowns, 6569 equations, rank 6016)
+    edges: 0-13 0-14 0-15 1-11 1-12 1-15 2-10 2-12 2-13 2-14 3-5 3-9 3-14 3-15 4-7 4-8 4-11 4-13 5-6 5-11 5-12 6-7 6-8 6-15 7-10 7-12 8-9 8-14 9-10 9-13 10-11
+G16.2 n=16 m=31 degrees=4444444444444433 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7191 unknowns, 6570 equations, rank 6026)
+    edges: 0-10 0-14 0-15 1-11 1-12 1-13 2-9 2-11 2-14 2-15 3-7 3-10 3-12 3-13 4-6 4-9 4-13 4-15 5-6 5-8 5-12 5-15 6-10 6-14 7-8 7-11 7-14 8-9 8-13 9-12 10-11
+G16.211 n=16 m=31 degrees=4444444444444433 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7191 unknowns, 6569 equations, rank 6012)
+    edges: 0-12 0-14 0-15 1-11 1-13 1-15 2-9 2-10 2-13 2-14 3-7 3-8 3-12 3-14 4-7 4-8 4-11 4-13 5-6 5-10 5-12 5-13 6-9 6-11 6-14 7-10 7-15 8-9 8-15 9-12 10-11
+G16.230 n=16 m=31 degrees=4444444444444433 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (7191 unknowns, 6570 equations, rank 6024)
+    edges: 0-13 0-14 0-15 1-11 1-12 1-15 2-10 2-12 2-13 2-14 3-5 3-9 3-11 3-15 4-6 4-8 4-11 4-14 5-7 5-12 5-13 6-9 6-10 6-15 7-8 7-10 7-14 8-9 8-13 9-12 10-11
+G16.239 n=16 m=31 degrees=4444444444444433 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (7191 unknowns, 6569 equations, rank 6017)
+    edges: 0-11 0-13 0-15 1-10 1-12 1-14 2-12 2-13 2-14 2-15 3-7 3-8 3-11 3-15 4-7 4-9 4-10 4-14 5-6 5-9 5-11 5-14 6-8 6-10 6-15 7-12 7-13 8-9 8-13 9-12 10-11
+G16.241 n=16 m=31 degrees=4444444444444433 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7191 unknowns, 6571 equations, rank 6032)
+    edges: 0-12 0-14 0-15 1-11 1-13 1-15 2-5 2-10 2-14 2-15 3-9 3-10 3-12 3-13 4-7 4-8 4-12 4-13 5-6 5-11 5-13 6-8 6-9 6-15 7-9 7-10 7-11 8-10 8-14 9-14 11-12
+G16.264 n=16 m=31 degrees=4444444444444433 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7191 unknowns, 6571 equations, rank 6043)
+    edges: 0-13 0-14 0-15 1-10 1-11 1-12 2-7 2-9 2-12 2-15 3-6 3-9 3-10 3-13 4-5 4-9 4-11 4-14 5-8 5-12 5-15 6-8 6-11 6-14 7-8 7-10 7-13 8-9 10-14 11-15 12-13
+G16.268 n=16 m=31 degrees=4444444444444442 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7191 unknowns, 6564 equations, rank 6009)
+    edges: 0-14 0-15 1-10 1-11 1-13 1-15 2-9 2-11 2-12 2-14 3-8 3-10 3-13 3-14 4-7 4-9 4-12 4-15 5-6 5-7 5-13 5-15 6-8 6-12 6-14 7-10 7-11 8-9 8-11 9-10 12-13
+G16.286 n=16 m=31 degrees=4444444444444433 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7191 unknowns, 6570 equations, rank 6024)
+    edges: 0-11 0-13 0-14 1-10 1-12 1-15 2-9 2-13 2-14 2-15 3-7 3-11 3-12 3-15 4-6 4-9 4-10 4-15 5-6 5-8 5-11 5-14 6-12 6-13 7-8 7-10 7-14 8-9 8-13 9-12 10-11
+G16.293 n=16 m=31 degrees=4444444444444442 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7191 unknowns, 6566 equations, rank 6023)
+    edges: 0-14 0-15 1-10 1-11 1-13 1-15 2-9 2-11 2-12 2-14 3-8 3-10 3-12 3-14 4-7 4-9 4-13 4-15 5-6 5-8 5-13 5-14 6-7 6-12 6-15 7-10 7-11 8-9 8-11 9-10 12-13
+G16.368 n=16 m=31 degrees=4444444444444433 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7191 unknowns, 6571 equations, rank 6030)
+    edges: 0-1 0-13 0-15 1-12 1-14 2-9 2-11 2-13 2-14 3-8 3-10 3-12 3-15 4-6 4-10 4-13 4-14 5-7 5-11 5-12 5-15 6-8 6-9 6-15 7-8 7-9 7-14 8-11 9-10 10-11 12-13
+G16.387 n=16 m=31 degrees=4444444444444433 vertex-critical edge-critical: degree-1 passes; degree-2 does not refute (7191 unknowns, 6568 equations, rank 6006)
+    edges: 0-13 0-14 0-15 1-12 1-14 1-15 2-7 2-10 2-12 2-13 3-6 3-11 3-12 3-13 4-5 4-7 4-10 4-15 5-6 5-11 5-14 6-9 6-15 7-8 7-14 8-9 8-11 8-13 9-10 9-12 10-11
+G16.42 n=16 m=31 degrees=4444444444444442 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7191 unknowns, 6561 equations, rank 5983)
+    edges: 0-14 0-15 1-12 1-13 1-14 1-15 2-5 2-9 2-11 2-15 3-4 3-8 3-10 3-14 4-5 4-7 4-15 5-6 5-14 6-7 6-9 6-10 7-8 7-11 8-12 8-13 9-12 9-13 10-11 10-13 11-12
+G16.44 n=16 m=31 degrees=4444444444444433 not-vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7191 unknowns, 6571 equations, rank 6030)
+    edges: 0-13 0-14 0-15 1-11 1-12 1-15 2-6 2-10 2-14 2-15 3-5 3-9 3-13 3-15 4-9 4-10 4-11 4-12 5-8 5-12 5-14 6-7 6-11 6-13 7-8 7-9 7-12 8-10 8-11 9-14 10-13
+G16.82 n=16 m=31 degrees=4444444444444433 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7191 unknowns, 6571 equations, rank 6029)
+    edges: 0-1 0-14 0-15 1-12 1-13 2-12 2-13 2-14 2-15 3-8 3-10 3-11 3-15 4-7 4-9 4-11 4-14 5-8 5-9 5-11 5-12 6-7 6-10 6-11 6-13 7-8 7-15 8-14 9-10 9-13 10-12
+G16.124 n=16 m=32 degrees=4444444444444444 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7344 unknowns, 6597 equations, rank 6112)
+    edges: 0-12 0-13 0-14 0-15 1-8 1-9 1-14 1-15 2-5 2-7 2-13 2-15 3-4 3-6 3-12 3-15 4-9 4-11 4-14 5-8 5-10 5-14 6-7 6-10 6-13 7-11 7-12 8-11 8-13 9-10 9-12 10-11
+G16.133 n=16 m=32 degrees=4444444444444444 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7344 unknowns, 6597 equations, rank 6106)
+    edges: 0-12 0-13 0-14 0-15 1-8 1-9 1-14 1-15 2-3 2-11 2-13 2-15 3-7 3-12 3-14 4-6 4-7 4-11 4-12 5-6 5-9 5-10 5-15 6-8 6-14 7-10 7-13 8-10 8-12 9-11 9-13 10-11
+G16.209 n=16 m=32 degrees=4444444444444444 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7344 unknowns, 6598 equations, rank 6105)
+    edges: 0-12 0-13 0-14 0-15 1-2 1-10 1-12 1-15 2-9 2-13 2-14 3-8 3-10 3-11 3-14 4-7 4-8 4-11 4-15 5-6 5-7 5-11 5-13 6-8 6-9 6-15 7-10 7-14 8-12 9-11 9-12 10-13
+G16.242 n=16 m=32 degrees=4444444444444444 vertex-critical not-edge-critical: degree-1 passes; degree-2 does not refute (7344 unknowns, 6597 equations, rank 6100)
+    edges: 0-12 0-13 0-14 0-15 1-8 1-9 1-14 1-15 2-3 2-7 2-13 2-15 3-6 3-12 3-14 4-5 4-8 4-11 4-15 5-9 5-10 5-14 6-10 6-11 6-13 7-10 7-11 7-12 8-10 8-13 9-11 9-12
+
+The 4-critical (edge-critical) degree-1 passes on 13..16 vertices number 2 + 1 + 13 + 13 = 29, the same counts per n
+as the 29 passes of NS1-BEYOND (og-80ba09950ba9): 2 of 2 at 13, 1 of 2 at 14, 13 of 14 at 15, 13 of 15 at 16.
+
+Bonus, degree 3 (deg3.py) on the 16 edge-critical passes on 13..15 vertices: none refuted (deg3_le15.txt).
